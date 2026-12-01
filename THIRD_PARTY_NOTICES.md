@@ -19,6 +19,7 @@ licence texts are in the [`licenses`](licenses) folder.
 | --- | --- | --- | --- |
 | Leaflet (in the app's assets) | 1.9.4 | BSD 2-Clause | [`licenses/Leaflet-1.9.4-LICENSE.txt`](licenses/Leaflet-1.9.4-LICENSE.txt) |
 | Code that follows GDAL: `Proximity.java` (from `gdalproximity.cpp`) and the resampling and scale steps in `Builder.java` (from `gdalwarpkernel.cpp` and `gdalwarpoperation.cpp`), so the phone matches the desktop | 3.13.3 | MIT (© Frank Warmerdam, Even Rouault) | [`licenses/GDAL-LICENSE.txt`](licenses/GDAL-LICENSE.txt), also inside the app |
+| LERC decoder: `Lerc2.java` is a port of the Lerc2 decoder from Esri's LercDecode.js 3.0.0 (https://github.com/Esri/lerc), modified by SeaBathy, to read LERC-compressed survey tiles | 3.0.0 | Apache License 2.0 (Copyright 2015-2021 Esri), with Esri's NOTICE | [`licenses/LERC-LICENSE.txt`](licenses/LERC-LICENSE.txt), also inside the app |
 
 The rest of the app is BathyPicker's own code (GPL-3.0) and Android's built-in libraries. It doesn't
 include GDAL itself.
@@ -42,9 +43,28 @@ include GDAL itself.
 | --- | --- | --- |
 | Depth data | Flukes, E. (2026). *Multi-resolution bathymetry composite surface for Australian waters (EEZ)* [Data set]. Institute for Marine and Antarctic Studies. https://doi.org/10.25959/Y9VF-V723 | [CC BY 4.0](licenses/CC-BY-4.0.txt): credit IMAS when you share files you make with it. Not for navigation. |
 | Original surveys (on top of the depth data, computer and phone) | © Commonwealth of Australia (Geoscience Australia). AusSeabed bathymetry data. Each GeoTIFF's `_sources.txt` names every survey used, with its link | [CC BY 4.0](licenses/CC-BY-4.0.txt): keep the credit when you share files made with them. Read straight from AusSeabed's public download site; not hosted or changed by BathyPicker, apart from a stated depth shift to sea level where the list says so. Not for navigation. |
-| Satellite map in the page | Sentinel-2 cloudless by EOX: "Sentinel-2 cloudless – s2maps.eu by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)", shown on the map | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use with the credit. Viewed online only |
+| Satellite map in the page | EOxCloudless by EOX: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)", shown on the map | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use with the credit. Viewed online only; neither app saves these tiles for offline use |
 | Your own map link (optional) | Whatever map you add; Esri links are shown with "Powered by Esri" | That provider's own terms, which are up to you to check |
 | Street map in the page | © OpenStreetMap contributors, shown on the map | Viewed online only, under the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) |
 
+## Depth sources outside Australia (Android engine)
+
+The Android app's depth engine includes code (`World.java`, shared with the SeaBathy app) that can
+read depths outside Australia from the sources below. BathyPicker 1.2.4 builds Australian boxes
+only and doesn't start these downloads; they are listed so their credits and terms are on record.
+When used, each GeoTIFF's `_sources.txt` gives the credit and licence below.
+
+| Source | What it is | Credit and licence as the app states them |
+| --- | --- | --- |
+| GMRT, Global Multi-Resolution Topography (www.gmrt.org) | Worldwide depth grid (Ryan et al. 2009, doi:10.1029/2008GC002332), used under all the others so the sea has no holes | "Depths: GMRT, Ryan et al. 2009 (CC BY 4.0)". [CC BY 4.0](licenses/CC-BY-4.0.txt) |
+| EMODnet Bathymetry (https://emodnet.ec.europa.eu/en/bathymetry) | European seas depth model, about 115 m | "Depths: EMODnet Bathymetry Consortium (2024), EMODnet Digital Bathymetry (DTM 2024), CC BY 4.0". [CC BY 4.0](licenses/CC-BY-4.0.txt) |
+| LINZ, Toitū Te Whenua Land Information New Zealand (nz-coastal.s3.ap-southeast-2.amazonaws.com) | New Zealand coastal lidar elevation model, 1 m, near shore | "Depths: Toitū Te Whenua Land Information New Zealand, Coastal LiDAR DEM, CC BY 4.0". [CC BY 4.0](licenses/CC-BY-4.0.txt) |
+| NOAA NCEI (https://www.ncei.noaa.gov/products/coastal-elevation-models) | United States coastal elevation models (DEMs) | "Depths: NOAA NCEI coastal DEMs (public domain)". US public domain |
+| Canadian Hydrographic Service NONNA (https://data.chs-shc.ca) | Canadian survey depths, NONNA-10, 10 m where surveyed | "Contains information licensed under the Open Government Licence - Canada (CHS NONNA, not for navigation)". [Open Government Licence - Canada](https://open.canada.ca/en/open-government-licence-canada) |
+| Digital Earth Pacific, Pacific Community (SPC) (stac.digitalearthpacific.org) | Satellite-derived depths (Sentinel-2) for Pacific island reef shallows, 10 m, an estimate | "Depths (estimate): Digital Earth Pacific, Pacific Community (SPC), satellite-derived bathymetry, CC BY 4.0". [CC BY 4.0](licenses/CC-BY-4.0.txt) |
+
+None of these are for navigation.
+
 BathyPicker is an independent project, not made or endorsed by IMAS, the University of
-Tasmania, Geoscience Australia, AusSeabed, EOX, Esri or the OpenStreetMap Foundation.
+Tasmania, Geoscience Australia, AusSeabed, EOX, Esri, the OpenStreetMap Foundation or any of the
+depth sources above.

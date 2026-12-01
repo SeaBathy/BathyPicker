@@ -108,8 +108,8 @@ The engine in `src/com/seabathy/bathypicker/core` is the SeaBathy app's copy, pl
 ## Licences
 
 Leaflet 1.9.4 is bundled in `assets/leaflet` (BSD 2-Clause, `assets/leaflet/LICENSE`).
-Map tiles are Sentinel-2 cloudless (EOX) and OpenStreetMap, credited on the map; the layer menu's
+Map tiles are EOxCloudless (EOX, viewed online only) and OpenStreetMap, credited on the map; the layer menu's
 "Your own map link" adds any other tile map under that provider's terms. Depth data is IMAS and
 AusSeabed, CC BY 4.0: the page shows the citation, and each GeoTIFF's `_sources.txt` credits the
 surveys in it (or, when IMAS is down, Geoscience Australia's models and the AusSeabed surveys). The survey list (`../catalogue/surveys.json`) is built into the app, and it
-fetches a newer one from this repository when online. BathyPicker's code is MIT.
+fetches a newer one from this repository when online. BathyPicker's code is GPL-3.0 (see LICENSE).

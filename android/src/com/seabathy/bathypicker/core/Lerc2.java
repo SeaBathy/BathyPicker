@@ -1,6 +1,6 @@
 // Decoding is ported from Esri's LERC (Limited Error Raster Compression): the Lerc2 decoder of
 // LercDecode.js 3.0.0, with values worked out as src/LercLib does. Copyright 2015-2021 Esri,
-// Apache License 2.0; see licenses.txt (in the app's assets) and http://github.com/Esri/lerc/.
+// Apache License 2.0; see assets/licenses/LERC-LICENSE.txt and https://github.com/Esri/lerc/.
 package com.seabathy.bathypicker.core;
 
 import java.io.IOException;

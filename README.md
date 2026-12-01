@@ -5,7 +5,7 @@ Draw a box, get one depth GeoTIFF: 10 m detail along the coast, and down to 0.5 
 original survey exists. Free and open source.</p>
 
 <p align="center">
-  <img alt="Version 1.2.3" src="https://img.shields.io/badge/version-1.2.3-0f766e">
+  <img alt="Version 1.2.4" src="https://img.shields.io/badge/version-1.2.4-0f766e">
   <img alt="Windows, macOS, Linux or Android" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-0078d4">
   <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-3776ab?logo=python&logoColor=white">
   <img alt="Data IMAS and AusSeabed, CC BY 4.0" src="https://img.shields.io/badge/data-IMAS%20%2B%20AusSeabed%20CC%20BY%204.0-orange">
@@ -278,7 +278,7 @@ The survey list itself is made with `tools/build_catalogue.py`; see
 - **When IMAS's server is down:** Geoscience Australia's AusBathyTopo depth models and
   compilations, and AusSeabed surveys (Geoscience Australia and partners), licensed
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The `_sources.txt` lists each one used.
-- **Map in the page:** Sentinel-2 cloudless by EOX (CC BY-NC-SA 4.0) and OpenStreetMap, credited on
+- **Map in the page:** EOxCloudless by EOX (CC BY-NC-SA 4.0, viewed online only) and OpenStreetMap, credited on
   the map, drawn with [Leaflet](https://leafletjs.com) (BSD 2-Clause), which is included in the Android
   app. **Your own map link** in the map's layer menu adds any other tile map (Esri's, for example) under
   your own terms with that provider.

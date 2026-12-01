@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-APP_VERSION = "1.2.3"
+APP_VERSION = "1.2.4"
 BASE_URL = "https://data.imas.utas.edu.au/attachments/69e9ac91-babe-47ed-8c37-0ef08f29338a/bathymetry/"
 DOI_URL = "https://doi.org/10.25959/Y9VF-V723"
 CITATION = (
@@ -2363,9 +2363,9 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
   const map = L.map("map", { zoomControl: false, minZoom: 3, maxBounds: [[-68, 60], [2, 180]], maxBoundsViscosity: 1.0 });
   const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" });
-  // Sentinel-2 cloudless (10 m, CC BY-NC-SA 4.0): free to use with its credit.
+  // EOxCloudless by EOX (10 m, CC BY-NC-SA 4.0): free to use with its credit, viewed online only.
   const sat = L.tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg",
-    { maxZoom: 19, maxNativeZoom: 14, attribution: 'Sentinel-2 cloudless &ndash; <a href="https://s2maps.eu">s2maps.eu</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)' });
+    { maxZoom: 19, maxNativeZoom: 14, attribution: 'EOxCloudless <a href="https://cloudless.eox.at">https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)' });
   // Any other tile map, for example Esri World Imagery, under your own terms with that provider.
   const own = L.tileLayer("", { maxZoom: 19 });
   const OWN_KEY = "bathypicker-map-link";

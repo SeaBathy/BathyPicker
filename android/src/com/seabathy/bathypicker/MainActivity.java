@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setUserAgentString(s.getUserAgentString() + " BathyPicker-Android/" + BuildConfig.VERSION);
+        s.setUserAgentString(s.getUserAgentString() + " BathyPicker-Android/" + BuildConfig.VERSION + " (+https://github.com/SeaBathy/BathyPicker)");
         web.addJavascriptInterface(new Bridge(), "BP");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
