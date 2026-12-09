@@ -1,5 +1,17 @@
 # Changes
 
+## 1.2.7 (2026-12-09)
+
+- **Land map with every satellite picture.** BathyPicker also saves `<name>_land.tif`: what is land
+  that stays dry, what the tide covers and uncovers (mud flats, sand bars, reef), and what is water,
+  at about 10 m. In Australia from Digital Earth Australia Intertidal (Geoscience Australia, years of
+  satellite passes at every tide); everywhere else from ESA WorldCover. AT5 Chart Maker 1.4.8 uses
+  it to put the picture on the real land only, whatever colour the water is (muddy water and mud
+  flats no longer get the photo). Credits go in the sources file.
+- **Satellite pictures at full detail, any size.** The 8,000-pixel limit is gone: the picture is
+  always EOX's full 10 m detail. Only boxes needing more than EOX's 30,000 map pieces (about
+  440 km a side) get a coarser picture.
+
 ## 1.2.6 (2026-12-09)
 
 - **Only the satellite picture (computer).** For a depth GeoTIFF you already have: tick *Only the

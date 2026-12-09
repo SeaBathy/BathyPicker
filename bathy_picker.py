@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-APP_VERSION = "1.2.6"
+APP_VERSION = "1.2.7"
 BASE_URL = "https://data.imas.utas.edu.au/attachments/69e9ac91-babe-47ed-8c37-0ef08f29338a/bathymetry/"
 DOI_URL = "https://doi.org/10.25959/Y9VF-V723"
 CITATION = (
@@ -118,7 +118,7 @@ DEFAULT_MAX_GB = 8.0
 SETUP_FREE_BYTES = int(1.5 * GB)
 RES_LADDER = [0.5, 1, 2, 5, 10, 15, 20, 25, 30, 50, 100, 200, 250, 500, 1000, 2000, 5000]
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
-FILE_NAME_RE = re.compile(r"^((IMAS|AusSeabed)-bathymetry_[A-Za-z0-9._-]+|Satellite_[A-Za-z0-9._-]+|[A-Za-z0-9._ ()-]+_satellite)\.tif$")
+FILE_NAME_RE = re.compile(r"^((IMAS|AusSeabed)-bathymetry_[A-Za-z0-9._-]+|Satellite_[A-Za-z0-9._-]+|[A-Za-z0-9._ ()-]+_(satellite|land))\.tif$")
 BAD_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
@@ -1741,6 +1741,9 @@ def run_build(app, job: Job, p: dict, plan: dict):
                 try:
                     with open(sources_path, "a", encoding="utf-8") as f:
                         f.write(f"\nSatellite picture {sat['name']}\n  {SAT_CREDIT}\n  {SAT_TERMS}\n")
+                        land = sat.get("land") or {}
+                        if land.get("credits"):
+                            f.write(f"\nLand map {land['name']}\n" + "".join(f"  {c}\n" for c in land["credits"]))
                 except OSError:
                     pass
         job.update(state="done", stage="Done", percent=100.0, result=result, ended=time.time())
@@ -1761,7 +1764,6 @@ SAT_CREDIT = ("EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH "
 SAT_TERMS = "Free for non-commercial use with the credit above (CC BY-NC-SA 4.0); see https://cloudless.eox.at"
 SAT_MAX_ZOOM = 14          # about 10 m, the pictures' own detail
 SAT_MAX_TILES = 30_000
-SAT_MAX_PX = 8000          # pixels a side, so the picture stays easy to open
 SAT_THREADS = 4
 WEB_R = 6378137.0
 
@@ -1794,7 +1796,7 @@ def sat_plan(bbox):
         tiles = (x1 - x0 + 1) * (y1 - y0 + 1)
         res_m = 2 * math.pi * WEB_R / (256 * 2 ** z) * math.cos(math.radians(lat))
         px = (max(1, math.ceil(wm / res_m)), max(1, math.ceil(hm / res_m)))
-        if tiles <= SAT_MAX_TILES and max(px) <= SAT_MAX_PX:
+        if tiles <= SAT_MAX_TILES:   # EOX's limit on map pieces; no limit on the picture's size
             return {"zoom": z, "tiles": tiles, "range": (x0, y0, x1, y1), "res_m": round(res_m, 2), "px": px,
                     "bbox": bbox, "credit": SAT_CREDIT}
     return None
@@ -1811,7 +1813,8 @@ def add_satellite_plan(plan: dict, p: dict):
                                 "only). The depths are still built; pick a smaller box for the picture.")
     elif sp["zoom"] < SAT_MAX_ZOOM:
         plan["warnings"].append(f"The satellite picture will be at about {sp['res_m']:g} m, coarser than the pictures' "
-                                f"10 m, to keep the file to {SAT_MAX_PX:,} pixels a side. A smaller box gets full detail.")
+                                f"10 m: at full detail the box needs more than EOX's {SAT_MAX_TILES:,} map pieces. "
+                                "A smaller box gets full detail.")
 
 
 def sat_name(depth_name: str) -> str:
@@ -1844,8 +1847,9 @@ def sat_only_plan(p: dict, app) -> dict:
         plan["errors"].append("The box is too big for a satellite picture: EOX's pictures are saved for small areas only. "
                               "Pick a smaller box.")
     elif sp["zoom"] < SAT_MAX_ZOOM:
-        plan["warnings"].append(f"The picture will be at about {sp['res_m']:g} m, coarser than the pictures' 10 m, to keep "
-                                f"the file to {SAT_MAX_PX:,} pixels a side. A smaller box gets full detail.")
+        plan["warnings"].append(f"The picture will be at about {sp['res_m']:g} m, coarser than the pictures' 10 m: at full "
+                                f"detail the box needs more than EOX's {SAT_MAX_TILES:,} map pieces. A smaller box gets "
+                                "full detail.")
     if Path(plan["out_path"]).exists():
         plan["warnings"].append(f"{plan['filename']} is already there; it will be replaced.")
     return plan
@@ -1865,14 +1869,16 @@ def run_sat_only(app, job: Job, p: dict, plan: dict):
             return
         credits = out.with_name(out.stem + "_sources.txt")
         try:
+            land = sat.get("land") or {}
+            extra = (f"\nLand map {land['name']}\n" + "".join(f"  {c}\n" for c in land["credits"])) if land.get("credits") else ""
             credits.write_text(f"Sources for {out.name}\nMade with BathyPicker {APP_VERSION} on {time.strftime('%Y-%m-%d')}. "
-                               f"Not for navigation.\n\n  {SAT_CREDIT}\n  {SAT_TERMS}\n", encoding="utf-8")
+                               f"Not for navigation.\n\n  {SAT_CREDIT}\n  {SAT_TERMS}\n{extra}", encoding="utf-8")
         except OSError:
             credits = None
         result = {"name": sat["name"], "path": sat["path"], "bytes": sat["bytes"], "size_px": sat["px"],
                   "res_m": sat["res_m"], "min": None, "max": None, "valid_percent": None, "surveys_used": [],
                   "sources_path": str(credits) if credits else None, "satellite_only": True,
-                  "bbox": p["bbox"], "crs_label": "WGS84 lat/long", "format": "GeoTIFF (RGB)"}
+                  "bbox": p["bbox"], "crs_label": "WGS84 lat/long", "format": "GeoTIFF (RGB)", "land": sat.get("land")}
         job.update(state="done", stage="Done", percent=100.0, result=result, ended=time.time())
     except Exception as exc:  # keep the server alive whatever happens
         job.update(state="error", error=f"Unexpected error: {exc}", ended=time.time())
@@ -1977,8 +1983,140 @@ def run_satellite(app, job: Job, p: dict, depth_final: Path, exact: bool = False
         if rc != 0 or not part.exists():
             return {"error": "GDAL couldn't make the satellite picture: " + (tail or f"exit code {rc}")}
         os.replace(part, out)
+        land = make_land_map(app, job, sp["bbox"], out)
         return {"name": out.name, "path": str(out), "bytes": out.stat().st_size, "px": list(sp["px"]),
-                "res_m": sp["res_m"], "zoom": z, "credit": SAT_CREDIT}
+                "res_m": sp["res_m"], "zoom": z, "credit": SAT_CREDIT, "land": land}
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            part.unlink()
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------------------- land map (beside the satellite picture)
+# Where the picture may show: land that stays dry, ground the tide covers and uncovers, and water, at about 10 m.
+# Australia: DEA Intertidal's coastal extents (from years of satellite passes at every tide). Everywhere (and where
+# DEA has no answer): ESA WorldCover (sea and mud flats count as water). Saved as an RGB GeoTIFF: red = land,
+# green = tidal ground, blue = water, black = no answer. AT5 Chart Maker reads <name>_land.tif beside the picture.
+
+DEA_EXTENTS = ("https://dea-public-data.s3.ap-southeast-2.amazonaws.com/derivative/ga_s2ls_intertidal_cyear_3/2-1-0/"
+               "continental_mosaics/{y}--P1Y/ga_s2ls_intertidal_cyear_3_mosaic_{y}--P1Y_extents.tif")
+DEA_BOX = (112.0, -44.0, 154.0, -9.0)
+DEA_CREDIT = ("Digital Earth Australia Intertidal, Geoscience Australia (CC BY 4.0), "
+              "https://knowledge.dea.ga.gov.au/data/product/dea-intertidal/")
+WC_TILE = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{t}_Map.tif"
+WC_CREDIT = ("\u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA "
+             "WorldCover consortium (CC BY 4.0), https://esa-worldcover.org")
+LAND_RES_DEG = 0.00009          # about 10 m, the maps' own detail
+LAND_MAX_PX = 16000             # a side; AT5 smooths between the cells anyway
+
+
+def land_name(sat_path: Path) -> Path:
+    stem = sat_path.stem
+    if stem.lower().endswith("_satellite"):
+        stem = stem[: -len("_satellite")]
+    return sat_path.with_name(stem + "_land.tif")
+
+
+def url_exists(url: str) -> bool:
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": f"bathy_picker/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return 200 <= r.status < 300
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def worldcover_tiles(bbox):
+    w, s, e, n = bbox
+    out = []
+    for lat0 in range(int(math.floor(s / 3)) * 3, int(math.ceil(n / 3)) * 3, 3):
+        for lon0 in range(int(math.floor(w / 3)) * 3, int(math.ceil(e / 3)) * 3, 3):
+            out.append(f"{'N' if lat0 >= 0 else 'S'}{abs(lat0):02d}{'E' if lon0 >= 0 else 'W'}{abs(lon0):03d}")
+    return out
+
+
+def _lut_source(path: str, band: int, lut: str, nodata=None, size=(0, 0)) -> str:
+    nd = f"<NODATA>{nodata}</NODATA>" if nodata is not None else ""
+    return (f'<ComplexSource><SourceFilename relativeToVRT="0">{path}</SourceFilename><SourceBand>{band}</SourceBand>'
+            f'<SrcRect xOff="0" yOff="0" xSize="{size[0]}" ySize="{size[1]}"/>'
+            f'<DstRect xOff="0" yOff="0" xSize="{size[0]}" ySize="{size[1]}"/>{nd}<LUT>{lut}</LUT></ComplexSource>')
+
+
+def make_land_map(app, job: Job, bbox, sat_path: Path) -> dict:
+    """Makes <name>_land.tif for the box. Returns {"name","path","bytes","from","credits"} or {"error": ...};
+    a failure never undoes the picture."""
+    out = land_name(sat_path)
+    tmp = out.with_name(out.name + ".part-land")
+    part = out.with_name(out.name + ".part")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    w, s, e, n = bbox
+    res = max(LAND_RES_DEG, (e - w) / LAND_MAX_PX, (n - s) / LAND_MAX_PX)
+    nx, ny = max(1, round((e - w) / res)), max(1, round((n - s) / res))
+    grid = ["-te", repr(w), repr(s), repr(e), repr(n), "-ts", str(nx), str(ny), "-t_srs", "EPSG:4326", "-r", "mode"]
+    cfg = ["--config", "GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR", "--config", "GDAL_HTTP_USERAGENT",
+           f"bathy_picker/{APP_VERSION}"]
+    used, credits = [], []
+    try:
+        job.update(stage="Making the land map (where the picture shows)", percent=95.0)
+        layers = []   # (file, LUT to classes 0 none, 1 water, 2 tidal ground, 3 inland water, 4 land, nodata)
+        tiles = [WC_TILE.format(t=t) for t in worldcover_tiles(bbox)]
+        tiles = [u for u in tiles if url_exists(u)]
+        if tiles:
+            wc = tmp / "worldcover.tif"
+            cmd = [app.tools.gdalwarp, "-q", "-overwrite", *cfg, *grid, "-wo", "INIT_DEST=80", "-ot", "Byte",
+                   *["/vsicurl/" + u for u in tiles], str(wc)]
+            job.add_log("$ " + " ".join(cmd))
+            rc, tail = run_quiet(job, app.tools, cmd)
+            if rc == 0 and wc.exists():
+                # 80 permanent water (sea, lakes, mud flats) -> water; 0 no data -> none; the rest is land
+                layers.append((wc, "0:0,9:0,10:4,79:4,80:1,81:4,255:4", None))
+                used.append("ESA WorldCover")
+                credits.append(WC_CREDIT)
+        if job.cancel_requested:
+            return {"error": "cancelled"}
+        if w < DEA_BOX[2] and e > DEA_BOX[0] and s < DEA_BOX[3] and n > DEA_BOX[1]:
+            year = next((y for y in range(int(time.strftime("%Y")), 2015, -1) if url_exists(DEA_EXTENTS.format(y=y))), None)
+            if year:
+                dea = tmp / "dea.tif"
+                cmd = [app.tools.gdalwarp, "-q", "-overwrite", *cfg, *grid, "-dstnodata", "255",
+                       "/vsicurl/" + DEA_EXTENTS.format(y=year), str(dea)]
+                job.add_log("$ " + " ".join(cmd))
+                rc, tail = run_quiet(job, app.tools, cmd)
+                if rc == 0 and dea.exists():
+                    # 1 ocean, 2-3 exposed intertidal, 4 inland water, 5 land
+                    layers.append((dea, "0:0,1:1,2:2,3:2,4:3,5:4", 255))
+                    used.append(f"DEA Intertidal {year}")
+                    credits.append(DEA_CREDIT)
+        if not layers:
+            return {"error": "No land map is available here (the map services didn't answer)."}
+        size = (nx, ny)
+        gt = f"{w!r}, {res!r}, 0, {n!r}, 0, {-res!r}"
+        srs = "EPSG:4326"
+        cls = tmp / "classes.vrt"
+        cls.write_text(f'<VRTDataset rasterXSize="{nx}" rasterYSize="{ny}"><SRS>{srs}</SRS><GeoTransform>{gt}</GeoTransform>'
+                       f'<VRTRasterBand dataType="Byte" band="1">'
+                       + "".join(_lut_source(str(f), 1, lut, nd, size) for f, lut, nd in layers)
+                       + "</VRTRasterBand></VRTDataset>", encoding="utf-8")
+        bands = ("0:0,1:0,2:0,3:0,4:255", "0:0,1:0,2:255,3:0,4:0", "0:0,1:255,2:0,3:255,4:0")
+        rgb = tmp / "rgb.vrt"
+        rgb.write_text(f'<VRTDataset rasterXSize="{nx}" rasterYSize="{ny}"><SRS>{srs}</SRS><GeoTransform>{gt}</GeoTransform>'
+                       + "".join(f'<VRTRasterBand dataType="Byte" band="{i + 1}">{_lut_source(str(cls), 1, lut, None, size)}'
+                                 f'</VRTRasterBand>' for i, lut in enumerate(bands))
+                       + "</VRTDataset>", encoding="utf-8")
+        cmd = [app.tools.gdalwarp, "-q", "-overwrite", "-r", "near", "-co", "COMPRESS=LZW", "-co", "PHOTOMETRIC=RGB",
+               "-of", "GTiff", str(rgb), str(part)]
+        job.add_log("$ " + " ".join(cmd))
+        rc, tail = run_quiet(job, app.tools, cmd)
+        if rc != 0 or not part.exists():
+            return {"error": "GDAL couldn't make the land map: " + (tail or f"exit code {rc}")}
+        os.replace(part, out)
+        return {"name": out.name, "path": str(out), "bytes": out.stat().st_size, "from": " + ".join(used),
+                "credits": credits}
     except RuntimeError as exc:
         return {"error": str(exc)}
     finally:
@@ -3077,6 +3215,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       if (r.sources_path) add("Credits", r.sources_path);
       if (r.satellite) add("Satellite", r.satellite.error ? "Not saved: " + r.satellite.error :
         r.satellite.path + " (" + sz(r.satellite.bytes) + ")");
+      const lm = r.land || (r.satellite && r.satellite.land);
+      if (lm) add("Land map", lm.error ? "Not saved: " + lm.error : lm.path + " (" + lm.from + ")");
       b.appendChild(t);
       if (r.valid_percent !== null && r.valid_percent < 1) b.appendChild(el("p", "", "Almost all of this box is empty. It may be land or outside Australian waters."));
       const dl = el("a", "", "Save a copy to this device");
@@ -3281,6 +3421,9 @@ def run_sat_only_cli(args, app: App) -> int:
     if snap["state"] == "done":
         r = snap["result"]
         print(f"Saved {r['path']} ({fmt_bytes(r['bytes'])})")
+        lm = r.get("land") or {}
+        if lm:
+            print(f"Land map {lm['path']} ({lm['from']})" if "path" in lm else f"Land map not saved: {lm.get('error')}")
         if r.get("sources_path"):
             print(f"Credits {r['sources_path']}")
         return 0
@@ -3355,11 +3498,17 @@ def run_cli(args, app: App) -> int:
     if snap["state"] == "done":
         r = snap["result"]
         print(f"Saved {r['path']} ({fmt_bytes(r['bytes'])})")
+        lm = r.get("land") or {}
+        if lm:
+            print(f"Land map {lm['path']} ({lm['from']})" if "path" in lm else f"Land map not saved: {lm.get('error')}")
         if r.get("sources_path"):
             print(f"Credits {r['sources_path']}")
         sat = r.get("satellite")
         if sat:
             print(f"Satellite {sat['path']} ({fmt_bytes(sat['bytes'])})" if "error" not in sat else f"Satellite picture not saved: {sat['error']}")
+            lm = sat.get("land") or {}
+            if lm:
+                print(f"Land map {lm['path']} ({lm['from']})" if "path" in lm else f"Land map not saved: {lm.get('error')}")
         if r["min"] is not None:
             print(f"Values {r['min']:.1f} to {r['max']:.1f}" + (f", data in {r['valid_percent']:.0f}% of the box" if r["valid_percent"] is not None else ""))
         return 0
