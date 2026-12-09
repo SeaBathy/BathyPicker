@@ -1,5 +1,15 @@
 # Changes
 
+## 1.2.6 (2026-12-09)
+
+- **Only the satellite picture (computer).** For a depth GeoTIFF you already have: tick *Only the
+  satellite picture, no depths*, type your GeoTIFF's path and press *Use its area*. BathyPicker
+  downloads EOX's picture of exactly that area (in any coordinate system GDAL reads) and saves it
+  next to your file as `<name>_satellite.tif`, where AT5 Chart Maker 1.4.7 finds it by itself. Or
+  leave the path empty for a picture of the box on the map, saved in the Save to folder. On the
+  command line: `--satellite-for <GeoTIFF>`, or `--bbox ... --satellite-only`.
+- The Android app is unchanged (still 1.2.5).
+
 ## 1.2.5 (2026-12-09)
 
 - **Satellite picture of the box (computer).** Tick *Also save a satellite picture of the box* (or add

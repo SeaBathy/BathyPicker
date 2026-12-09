@@ -5,7 +5,7 @@ Draw a box, get one depth GeoTIFF: 10 m detail along the coast, and down to 0.5 
 original survey exists. Free and open source.</p>
 
 <p align="center">
-  <img alt="Version 1.2.5" src="https://img.shields.io/badge/version-1.2.5-0f766e">
+  <img alt="Version 1.2.6" src="https://img.shields.io/badge/version-1.2.6-0f766e">
   <img alt="Windows, macOS, Linux or Android" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-0078d4">
   <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-3776ab?logo=python&logoColor=white">
   <img alt="Data IMAS and AusSeabed, CC BY 4.0" src="https://img.shields.io/badge/data-IMAS%20%2B%20AusSeabed%20CC%20BY%204.0-orange">
@@ -62,7 +62,7 @@ builds the file right on your phone.
 | 🪡 **No steps at survey edges** | Each survey fades into what's underneath over 200–500 m at its edges, so there's no cliff where it ends. Further in, the survey's depths are used unchanged. |
 | ⚡ **Only what you need** | Streams just your box from the IMAS and AusSeabed servers, never whole files. |
 | 📏 **Sensible sizes** | *Check size* shows the pixels and file size first. *Automatic* detail picks the finest that fits under 8 GB. |
-| 🛰️ **Satellite picture too** | Tick one box and the same area comes as a satellite picture as well (EOX Sentinel-2 cloudless, about 10 m), cut to the box, for laying over the land in AT5 Chart Maker. Small areas only. On the computer. |
+| 🛰️ **Satellite picture too** | Tick one box and the same area comes as a satellite picture as well (EOX Sentinel-2 cloudless, about 10 m), cut to the box, for laying over the land in AT5 Chart Maker. Already have a depth GeoTIFF? Tick *Only the satellite picture* and point it at your file: the picture covers exactly its area and is saved next to it. Small areas only. On the computer. |
 | 📝 **Credits included** | Every GeoTIFF gets a `_sources.txt` file listing the data used, for the CC BY 4.0 credit. |
 | 🧭 **Your choice of coordinates** | WGS84 lat/long (what SeaBathy and most apps read) or GDA2020 Australian Albers (metres). |
 | 📱 **Android app** | The same map as a phone app, original surveys and blended edges included. Builds the GeoTIFF on the phone, saves it to Downloads and opens it straight in SeaBathy. |
@@ -246,6 +246,8 @@ python3 bathy_picker.py --help                                     # every optio
 | `--no-base` | With `--bbox`: surveys only, no IMAS underneath |
 | `--no-blend` | With `--bbox`: hard survey edges instead of blended ones |
 | `--satellite` | With `--bbox`: also save EOX's satellite picture of the box as `<name>_satellite.tif` (small areas only) |
+| `--satellite-for` | Only the satellite picture for a depth GeoTIFF you already have: its area, saved next to it as `<name>_satellite.tif` |
+| `--satellite-only` | With `--bbox`: only the satellite picture of the box, no depths |
 | `--catalogue` | Use this survey list file instead of the online one |
 
 Without `--yes`, a `--bbox` run prints the surveys in the box with their ids, so you can copy

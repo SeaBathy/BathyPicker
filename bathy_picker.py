@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-APP_VERSION = "1.2.5"
+APP_VERSION = "1.2.6"
 BASE_URL = "https://data.imas.utas.edu.au/attachments/69e9ac91-babe-47ed-8c37-0ef08f29338a/bathymetry/"
 DOI_URL = "https://doi.org/10.25959/Y9VF-V723"
 CITATION = (
@@ -118,7 +118,7 @@ DEFAULT_MAX_GB = 8.0
 SETUP_FREE_BYTES = int(1.5 * GB)
 RES_LADDER = [0.5, 1, 2, 5, 10, 15, 20, 25, 30, 50, 100, 200, 250, 500, 1000, 2000, 5000]
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
-FILE_NAME_RE = re.compile(r"^(IMAS|AusSeabed)-bathymetry_[A-Za-z0-9._-]+\.tif$")
+FILE_NAME_RE = re.compile(r"^((IMAS|AusSeabed)-bathymetry_[A-Za-z0-9._-]+|Satellite_[A-Za-z0-9._-]+|[A-Za-z0-9._ ()-]+_satellite)\.tif$")
 BAD_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
@@ -682,7 +682,41 @@ def resolve_out_dir(value, app) -> Path:
 
 # --------------------------------------------------------------------------- planning
 
+def resolve_match_tif(value, app):
+    """A depth GeoTIFF the person already has, to make the satellite picture for (its area, saved next to it)."""
+    if value is None or not str(value).strip():
+        return None
+    s = str(value).strip().strip('"')
+    if len(s) > 1000 or "\x00" in s:
+        raise ValueError("That GeoTIFF path isn't valid.")
+    p = Path(os.path.abspath(Path(s).expanduser()))
+    if not p.is_file():
+        raise ValueError(f"There's no file at {p}.")
+    if p.suffix.lower() not in (".tif", ".tiff"):
+        raise ValueError("Pick a GeoTIFF (.tif or .tiff).")
+    root = app.browse_root()
+    if root is not None and not is_inside(p, root):
+        raise ValueError("While the script is reachable over the network, only files inside your home folder can be used.")
+    return p
+
+
+def tif_bbox(tools, path: Path):
+    """The lon/lat box (west, south, east, north) a GeoTIFF covers, in any coordinate system GDAL knows."""
+    code, out, _ = run_capture([tools.gdalinfo, "-json", "-nomd", "-norat", "-noct", str(path)], env=tools.env, timeout=120)
+    if code != 0:
+        raise ValueError(f"GDAL can't read {path.name}: " + last_line(out or ""))
+    try:
+        ring = json.loads(out)["wgs84Extent"]["coordinates"][0]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise ValueError(f"{path.name} has no map position (it isn't georeferenced), so its area isn't known.")
+    lons, lats = [c[0] for c in ring], [c[1] for c in ring]
+    return min(lons), min(lats), max(lons), max(lats)
+
+
 def parse_params(raw: dict, app) -> dict:
+    if raw.get("satellite_only") is True and raw.get("match_tif") and app.tools is not None:
+        # the box is the GeoTIFF's own area
+        raw = dict(raw, bbox=list(tif_bbox(app.tools, resolve_match_tif(raw.get("match_tif"), app))))
     try:
         w, s, e, n = [float(v) for v in raw["bbox"]]
     except (KeyError, TypeError, ValueError):
@@ -735,7 +769,9 @@ def parse_params(raw: dict, app) -> dict:
     return {"bbox": (w, s, e, n), "zones": keys, "crs": crs, "resolution": resolution,
             "resampling": resampling, "out_dir": resolve_out_dir(raw.get("out_dir"), app),
             "surveys": surveys, "survey_prefs": prefs, "survey_order": order,
-            "blend": raw.get("blend", True) is not False, "satellite": raw.get("satellite") is True}
+            "blend": raw.get("blend", True) is not False, "satellite": raw.get("satellite") is True,
+            "satellite_only": raw.get("satellite_only") is True,
+            "match_tif": resolve_match_tif(raw.get("match_tif"), app) if raw.get("satellite_only") is True else None}
 
 
 def assess(p: dict, app) -> dict:
@@ -1782,6 +1818,66 @@ def sat_name(depth_name: str) -> str:
     return depth_name[:-4] + "_satellite.tif"
 
 
+def sat_only_plan(p: dict, app) -> dict:
+    """What a satellite-only build will make (the page's Check size, and the build)."""
+    if app.tools is None:
+        raise NotReady("GDAL isn't set up yet. Use the setup card first.")
+    sp = sat_plan(p["bbox"])
+    w, s, e, n = p["bbox"]
+    plan = {"ok": sp is not None, "errors": [], "warnings": [], "satellite_only": True, "satellite": sp,
+            "bbox": p["bbox"], "box_km": [round(v / 1000, 1) for v in box_metres(p["bbox"])]}
+    if p.get("match_tif"):
+        t = p["match_tif"]
+        plan["out_path"] = str(t.with_name(t.stem + "_satellite.tif"))
+        plan["match_note"] = f"For {t.name}: its whole area, saved next to it, where AT5 Chart Maker finds it by itself."
+    else:
+        def lat(v):
+            return f"{abs(v):.2f}{'N' if v >= 0 else 'S'}"
+
+        def lon(v):
+            return f"{abs(v):.2f}{'E' if v >= 0 else 'W'}"
+        name = f"Satellite_{lat(s)}-{lat(n)}_{lon(w)}-{lon(e)}_{time.strftime('%Y%m%d-%H%M%S')}.tif"
+        plan["out_path"] = str(p["out_dir"] / name)
+    plan["filename"] = Path(plan["out_path"]).name
+    plan["out_dir"] = str(Path(plan["out_path"]).parent)
+    if sp is None:
+        plan["errors"].append("The box is too big for a satellite picture: EOX's pictures are saved for small areas only. "
+                              "Pick a smaller box.")
+    elif sp["zoom"] < SAT_MAX_ZOOM:
+        plan["warnings"].append(f"The picture will be at about {sp['res_m']:g} m, coarser than the pictures' 10 m, to keep "
+                                f"the file to {SAT_MAX_PX:,} pixels a side. A smaller box gets full detail.")
+    if Path(plan["out_path"]).exists():
+        plan["warnings"].append(f"{plan['filename']} is already there; it will be replaced.")
+    return plan
+
+
+def run_sat_only(app, job: Job, p: dict, plan: dict):
+    try:
+        out = Path(plan["out_path"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        app.remember_dir(out.parent)
+        sat = run_satellite(app, job, p, out, exact=True)
+        if job.cancel_requested:
+            job.update(state="cancelled", stage="Cancelled", ended=time.time())
+            return
+        if "error" in sat:
+            job.update(state="error", error=sat["error"], ended=time.time())
+            return
+        credits = out.with_name(out.stem + "_sources.txt")
+        try:
+            credits.write_text(f"Sources for {out.name}\nMade with BathyPicker {APP_VERSION} on {time.strftime('%Y-%m-%d')}. "
+                               f"Not for navigation.\n\n  {SAT_CREDIT}\n  {SAT_TERMS}\n", encoding="utf-8")
+        except OSError:
+            credits = None
+        result = {"name": sat["name"], "path": sat["path"], "bytes": sat["bytes"], "size_px": sat["px"],
+                  "res_m": sat["res_m"], "min": None, "max": None, "valid_percent": None, "surveys_used": [],
+                  "sources_path": str(credits) if credits else None, "satellite_only": True,
+                  "bbox": p["bbox"], "crs_label": "WGS84 lat/long", "format": "GeoTIFF (RGB)"}
+        job.update(state="done", stage="Done", percent=100.0, result=result, ended=time.time())
+    except Exception as exc:  # keep the server alive whatever happens
+        job.update(state="error", error=f"Unexpected error: {exc}", ended=time.time())
+
+
 def fetch_sat_tile(z: int, x: int, y: int, dest: Path, job: Job):
     url = SAT_URL.format(z=z, x=x, y=y)
     last = ""
@@ -1835,13 +1931,13 @@ def sat_vrt(sp: dict, tmp: Path) -> Path:
     return vrt
 
 
-def run_satellite(app, job: Job, p: dict, depth_final: Path) -> dict:
+def run_satellite(app, job: Job, p: dict, depth_final: Path, exact: bool = False) -> dict:
     """Downloads and cuts the satellite picture for the box. Returns what was saved, or {"error": ...}.
-    A failure here never undoes the depth file."""
+    A failure here never undoes the depth file. exact: depth_final is the picture's own path."""
     sp = sat_plan(p["bbox"])
     if sp is None:
         return {"error": "The box is too big for a satellite picture."}
-    out = depth_final.with_name(sat_name(depth_final.name))
+    out = depth_final if exact else depth_final.with_name(sat_name(depth_final.name))
     part = out.with_name(out.name + ".part")
     tmp = out.with_name(out.name + ".part-tiles")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -2270,8 +2366,36 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"path": make_dir(self.app, raw.get("parent"), raw.get("name"))})
             except ValueError as exc:
                 return self._json(400, {"error": str(exc)})
+        if url.path == "/api/tifbox":
+            try:
+                if self.app.tools is None:
+                    raise NotReady("GDAL isn't set up yet. Use the setup card first.")
+                t = resolve_match_tif(raw.get("path"), self.app)
+                if t is None:
+                    raise ValueError("Type the full path of your GeoTIFF first.")
+                return self._json(200, {"bbox": list(tif_bbox(self.app.tools, t)), "name": t.name, "path": str(t)})
+            except NotReady as exc:
+                return self._json(409, {"error": str(exc)})
+            except ValueError as exc:
+                return self._json(400, {"error": str(exc)})
         if url.path not in ("/api/assess", "/api/download"):
             return self._json(404, {"error": "Not found."})
+        if raw.get("satellite_only") is True:
+            try:
+                p = parse_params(raw, self.app)
+                plan = sat_only_plan(p, self.app)
+            except NotReady as exc:
+                return self._json(409, {"error": str(exc)})
+            except ValueError as exc:
+                return self._json(400, {"error": str(exc)})
+            if url.path == "/api/assess":
+                return self._json(200, plan)
+            if not plan["ok"]:
+                return self._json(400, {"error": " ".join(plan["errors"])})
+            if not self.app.job.start():
+                return self._json(409, {"error": "A build is already running. Wait for it or cancel it first."})
+            threading.Thread(target=run_sat_only, args=(self.app, self.app.job, p, plan), daemon=True).start()
+            return self._json(200, {"started": True, "filename": plan["filename"]})
         try:
             p = parse_params(raw, self.app)
             plan = assess(p, self.app)
@@ -2451,6 +2575,15 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       <span>Also save a satellite picture of the box (EOX Sentinel-2 cloudless, about 10 m), cut to the same box.
         For laying over the land in AT5 Chart Maker. Small areas only; free for non-commercial use with EOX's credit.</span>
     </label>
+    <label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px">
+      <input id="satonly" type="checkbox" style="margin-top:3px">
+      <span>Only the satellite picture, no depths: for a depth GeoTIFF you already have.</span>
+    </label>
+    <div id="matchrow" class="f" style="margin-top:6px" hidden>
+      <label for="matchtif">Your GeoTIFF (optional)</label>
+      <div class="pick"><input id="matchtif" type="text" autocomplete="off" spellcheck="false" placeholder="Full path, e.g. C:\Maps\reef.tif"><button id="matchbtn" type="button">Use its area</button></div>
+      <p class="hint" id="matchnote">With a GeoTIFF, the picture covers exactly its area and is saved next to it as <i>name</i>_satellite.tif, so AT5 Chart Maker fills it in by itself. Without one, it covers the box on the map and goes in the Save to folder.</p>
+    </div>
     <details style="margin-top:10px">
       <summary>More options</summary>
       <label class="f" style="margin-top:8px">Resampling
@@ -2693,7 +2826,21 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     map.fitBounds(rect.getBounds().pad(0.25));
     $("preset").value = "";
   });
-  ["res", "crs", "resamp", "outdir", "sat"].forEach((id) => $(id).addEventListener("change", markDirty));
+  ["res", "crs", "resamp", "outdir", "sat", "matchtif"].forEach((id) => $(id).addEventListener("change", markDirty));
+  $("satonly").addEventListener("change", () => {
+    $("matchrow").hidden = !$("satonly").checked;
+    if ($("satonly").checked) $("sat").checked = true;
+    $("sat").disabled = $("satonly").checked;
+    markDirty();
+  });
+  $("matchbtn").addEventListener("click", async () => {
+    const path = $("matchtif").value.trim();
+    const r = await api("/api/tifbox", { path: path });
+    if (r.error) { alert(r.error); return; }
+    $("matchtif").value = r.path;
+    box = { w: r.bbox[0], s: r.bbox[1], e: r.bbox[2], n: r.bbox[3] }; place(); markDirty();
+    map.fitBounds(rect.getBounds().pad(0.25));
+  });
 
   // ---------- save-to folder chooser
   let pk = null;
@@ -2840,7 +2987,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       bbox: [box.w, box.s, box.e, box.n],
       zones: Array.from(document.querySelectorAll("#zones input:checked")).map((c) => c.value),
       crs: $("crs").value, resolution: $("res").value, resampling: $("resamp").value, out_dir: $("outdir").value.trim(),
-      base: baseOn, survey_prefs: surveyPrefs, survey_order: surveyOrder, blend: blendOn, satellite: $("sat").checked
+      base: baseOn, survey_prefs: surveyPrefs, survey_order: surveyOrder, blend: blendOn, satellite: $("sat").checked,
+      satellite_only: $("satonly").checked, match_tif: $("satonly").checked ? $("matchtif").value.trim() : ""
     };
   }
   function markDirty() {
@@ -2856,7 +3004,18 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       const s = document.querySelector('[data-res="' + z.key + '"]');
       if (s) s.textContent = z.covered ? (z.native_res_m + " m") : "no coverage";
     });
-    renderSurveys(a, out);
+    if (!a.satellite_only) renderSurveys(a, out);
+    if (a.satellite_only && a.satellite) {
+      const t = el("table");
+      const add = (k, v) => { const tr = el("tr"); tr.appendChild(el("th", "", k)); tr.appendChild(el("td", "", v)); t.appendChild(tr); };
+      add("Box", a.box_km[0] + " \u00d7 " + a.box_km[1] + " km");
+      add("Satellite", "EOX Sentinel-2 cloudless, " + a.satellite.res_m + " m, " + a.satellite.px[0].toLocaleString() + " \u00d7 " +
+        a.satellite.px[1].toLocaleString() + " pixels (" + a.satellite.tiles.toLocaleString() + " pieces)");
+      add("Save as", a.out_path);
+      if (a.match_note) add("Note", a.match_note);
+      const b = el("div", "box"); b.appendChild(t); out.appendChild(b);
+      lastEstimate = ""; refreshTag();
+    }
     if (a.res_m) {
       const t = el("table");
       const add = (k, v) => { const tr = el("tr"); tr.appendChild(el("th", "", k)); tr.appendChild(el("td", "", v)); t.appendChild(tr); };
@@ -3074,6 +3233,61 @@ def run_setup_cli(app: App, assume_yes: bool) -> int:
     return 1
 
 
+def run_sat_only_cli(args, app: App) -> int:
+    """--satellite-only (the --bbox box) or --satellite-for <GeoTIFF> (its area, saved next to it)."""
+    raw = {"bbox": args.bbox or [0, 0, 1, 1], "satellite_only": True, "satellite": True,
+           "match_tif": args.satellite_for or "", "out_dir": args.out}
+    try:
+        p = parse_params(raw, app)
+        plan = sat_only_plan(p, app)
+    except (ValueError, RuntimeError, NotReady) as exc:
+        print("Error: " + str(exc))
+        return 2
+    w, s, e, n = p["bbox"]
+    print(f"Box        : {w:.5f} {s:.5f} {e:.5f} {n:.5f} ({plan['box_km'][0]} x {plan['box_km'][1]} km)")
+    if plan["satellite"]:
+        sp = plan["satellite"]
+        print(f"Satellite  : EOX Sentinel-2 cloudless, {sp['res_m']:g} m, {sp['px'][0]} x {sp['px'][1]} px ({sp['tiles']} pieces)")
+    print(f"Save as    : {plan['out_path']}")
+    for msg in plan["warnings"]:
+        print("Note       : " + msg)
+    for msg in plan["errors"]:
+        print("Error      : " + msg)
+    if not plan["ok"]:
+        return 2
+    try:
+        answer = "y" if args.yes else input("Download it? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        print("Cancelled.")
+        return 1
+    job = app.job
+    job.start()
+    worker = threading.Thread(target=run_sat_only, args=(app, job, p, plan), daemon=True)
+    worker.start()
+    try:
+        while worker.is_alive():
+            snap = job.snapshot()
+            print(f"\r{snap['stage']}: {snap['percent']:.0f}%  ", end="", flush=True)
+            time.sleep(1)
+    except KeyboardInterrupt:
+        job.cancel()
+        worker.join(timeout=10)
+        print("\nCancelled.")
+        return 1
+    snap = job.snapshot()
+    print()
+    if snap["state"] == "done":
+        r = snap["result"]
+        print(f"Saved {r['path']} ({fmt_bytes(r['bytes'])})")
+        if r.get("sources_path"):
+            print(f"Credits {r['sources_path']}")
+        return 0
+    print("Failed: " + (snap["error"] or snap["state"]))
+    return 1
+
+
 def run_cli(args, app: App) -> int:
     zones = "all" if args.zones == "all" else [z.strip() for z in args.zones.split(",") if z.strip()]
     raw = {"bbox": args.bbox, "zones": zones, "crs": args.crs, "resolution": args.res,
@@ -3176,6 +3390,11 @@ def main(argv=None) -> int:
                     help="with --bbox: don't blend survey edges into IMAS (keep hard edges; needs GDAL 3.11+ to blend)")
     ap.add_argument("--satellite", action="store_true",
                     help="with --bbox: also save EOX's Sentinel-2 cloudless picture of the box (small areas only)")
+    ap.add_argument("--satellite-only", action="store_true",
+                    help="with --bbox: only the satellite picture of the box, no depths")
+    ap.add_argument("--satellite-for", metavar="GEOTIFF",
+                    help="only the satellite picture for a depth GeoTIFF you already have: its area, saved next to it "
+                         "as <name>_satellite.tif (where AT5 Chart Maker finds it)")
     ap.add_argument("--catalogue", help="use this surveys.json instead of the online list (testing)")
     ap.add_argument("--yes", action="store_true", help="don't ask for confirmation (with --bbox or --setup)")
     args = ap.parse_args(argv)
@@ -3200,11 +3419,13 @@ def main(argv=None) -> int:
             print(INSTALL_HELP)
             return 2
         return run_check(tools)
-    if args.bbox:
+    if args.bbox or args.satellite_for:
         if tools is None:
             rc = run_setup_cli(app, args.yes)
             if rc != 0:
                 return rc
+        if args.satellite_only or args.satellite_for:
+            return run_sat_only_cli(args, app)
         return run_cli(args, app)
 
     try:
