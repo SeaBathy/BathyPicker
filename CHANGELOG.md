@@ -1,5 +1,23 @@
 # Changes
 
+## 1.2.5 (2026-12-09)
+
+- **Satellite picture of the box (computer).** Tick *Also save a satellite picture of the box* (or add
+  `--satellite` on the command line) and BathyPicker also saves EOX's Sentinel-2 cloudless picture
+  of the same box, about 10 m, as `<depth file>_satellite.tif` (RGB GeoTIFF, WGS84 lat/long), cut
+  exactly to the box. AT5 Chart Maker lays it over the land of the depth picture. Small areas only
+  (as in SeaBathy: at most 30,000 map pieces and 8,000 pixels a side; bigger boxes get a coarser
+  picture or none), and EOX's credit goes in the `_sources.txt`. A failed picture never undoes the
+  depth file. Not in the Android app yet.
+
+Wording; building GeoTIFFs otherwise works the same as in 1.2.4.
+
+- The page footer, on the computer and the phone, now says depths can be old, coarse or wrong,
+  that BathyPicker is free software with no warranty, and links the terms at
+  https://seabathy.com/terms.
+- The README adds the same no-warranty line and terms link, and says that further in from a
+  survey's edge, the survey's depths are used unchanged.
+
 ## 1.2.4 (2026-12-02)
 
 Credits and licences only; building GeoTIFFs works the same as in 1.2.3.

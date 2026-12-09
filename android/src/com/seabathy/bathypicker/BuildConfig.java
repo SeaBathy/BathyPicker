@@ -2,7 +2,7 @@ package com.seabathy.bathypicker;
 
 /** Keep in step with versionName in AndroidManifest.xml. */
 final class BuildConfig {
-    static final String VERSION = "1.2.4";
+    static final String VERSION = "1.2.5";
 
     private BuildConfig() {}
 }

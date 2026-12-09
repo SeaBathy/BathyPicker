@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
 BASE_URL = "https://data.imas.utas.edu.au/attachments/69e9ac91-babe-47ed-8c37-0ef08f29338a/bathymetry/"
 DOI_URL = "https://doi.org/10.25959/Y9VF-V723"
 CITATION = (
@@ -735,7 +735,7 @@ def parse_params(raw: dict, app) -> dict:
     return {"bbox": (w, s, e, n), "zones": keys, "crs": crs, "resolution": resolution,
             "resampling": resampling, "out_dir": resolve_out_dir(raw.get("out_dir"), app),
             "surveys": surveys, "survey_prefs": prefs, "survey_order": order,
-            "blend": raw.get("blend", True) is not False}
+            "blend": raw.get("blend", True) is not False, "satellite": raw.get("satellite") is True}
 
 
 def assess(p: dict, app) -> dict:
@@ -1695,10 +1695,202 @@ def run_build(app, job: Job, p: dict, plan: dict):
                 Path(str(final) + ".aux.xml").unlink()
             except OSError:
                 pass
+        if p.get("satellite"):
+            sat = run_satellite(app, job, p, final)
+            result["satellite"] = sat
+            if job.cancel_requested:
+                job.update(state="cancelled", stage="Cancelled (the depth file was kept)", ended=time.time())
+                return
+            if "error" not in sat and sources_path:
+                try:
+                    with open(sources_path, "a", encoding="utf-8") as f:
+                        f.write(f"\nSatellite picture {sat['name']}\n  {SAT_CREDIT}\n  {SAT_TERMS}\n")
+                except OSError:
+                    pass
         job.update(state="done", stage="Done", percent=100.0, result=result, ended=time.time())
     except Exception as exc:  # keep the server alive whatever happens
         cleanup_partials(out_dir, plan["filename"])
         job.update(state="error", error=f"Unexpected error: {exc}", ended=time.time())
+
+
+# --------------------------------------------------------------------------- satellite picture (EOX)
+# A picture of the same box from EOX's Sentinel-2 cloudless map, as an RGB GeoTIFF in WGS84 lat/long,
+# cut to the box: AT5 Chart Maker lays it over the land of a depth picture. EOX's map is free for
+# non-commercial use with its credit, and EOX sells offline copies, so only small areas are saved
+# (the same limit as the SeaBathy app).
+
+SAT_URL = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg"
+SAT_CREDIT = ("EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH "
+              "(Contains modified Copernicus Sentinel data 2024)")
+SAT_TERMS = "Free for non-commercial use with the credit above (CC BY-NC-SA 4.0); see https://cloudless.eox.at"
+SAT_MAX_ZOOM = 14          # about 10 m, the pictures' own detail
+SAT_MAX_TILES = 30_000
+SAT_MAX_PX = 8000          # pixels a side, so the picture stays easy to open
+SAT_THREADS = 4
+WEB_R = 6378137.0
+
+
+def sat_tile_range(bbox, z: int):
+    """The tiles at zoom z that cover the box: (x0, y0, x1, y1), inclusive."""
+    w, s, e, n = bbox
+    k = 2 ** z
+
+    def tx(lon):
+        return (lon + 180.0) / 360.0 * k
+
+    def ty(lat):
+        r = math.radians(max(min(lat, 85.05112878), -85.05112878))
+        return (1 - math.log(math.tan(r) + 1 / math.cos(r)) / math.pi) / 2 * k
+
+    x0, x1 = int(math.floor(tx(w))), int(math.floor(tx(e) - 1e-9))
+    y0, y1 = int(math.floor(ty(n))), int(math.floor(ty(s) - 1e-9))
+    lim = k - 1
+    return max(0, x0), max(0, y0), min(lim, max(x0, x1)), min(lim, max(y0, y1))
+
+
+def sat_plan(bbox):
+    """Zoom, tile count and output size for the box, or None if it's too big to save."""
+    w, s, e, n = bbox
+    lat = (s + n) / 2
+    wm, hm = box_metres(bbox)
+    for z in range(SAT_MAX_ZOOM, 5, -1):
+        x0, y0, x1, y1 = sat_tile_range(bbox, z)
+        tiles = (x1 - x0 + 1) * (y1 - y0 + 1)
+        res_m = 2 * math.pi * WEB_R / (256 * 2 ** z) * math.cos(math.radians(lat))
+        px = (max(1, math.ceil(wm / res_m)), max(1, math.ceil(hm / res_m)))
+        if tiles <= SAT_MAX_TILES and max(px) <= SAT_MAX_PX:
+            return {"zoom": z, "tiles": tiles, "range": (x0, y0, x1, y1), "res_m": round(res_m, 2), "px": px,
+                    "bbox": bbox, "credit": SAT_CREDIT}
+    return None
+
+
+def add_satellite_plan(plan: dict, p: dict):
+    """Adds what the satellite picture will be to an assessed plan (shown before building)."""
+    if not p.get("satellite"):
+        return
+    sp = sat_plan(p["bbox"])
+    plan["satellite"] = sp
+    if sp is None:
+        plan["warnings"].append("The box is too big for a satellite picture (EOX's pictures are saved for small areas "
+                                "only). The depths are still built; pick a smaller box for the picture.")
+    elif sp["zoom"] < SAT_MAX_ZOOM:
+        plan["warnings"].append(f"The satellite picture will be at about {sp['res_m']:g} m, coarser than the pictures' "
+                                f"10 m, to keep the file to {SAT_MAX_PX:,} pixels a side. A smaller box gets full detail.")
+
+
+def sat_name(depth_name: str) -> str:
+    return depth_name[:-4] + "_satellite.tif"
+
+
+def fetch_sat_tile(z: int, x: int, y: int, dest: Path, job: Job):
+    url = SAT_URL.format(z=z, x=x, y=y)
+    last = ""
+    for attempt in range(3):
+        if job.cancel_requested:
+            raise RuntimeError("cancelled")
+        req = urllib.request.Request(url, headers={"User-Agent": f"bathy_picker/{APP_VERSION}"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+            if data[:2] != b"\xff\xd8":
+                raise RuntimeError("it didn't send a picture")
+            dest.write_bytes(data)
+            return
+        except urllib.error.HTTPError as exc:
+            last = f"HTTP {exc.code}"
+            if exc.code == 404:
+                return  # no picture here; that part stays empty
+        except (urllib.error.URLError, OSError, RuntimeError) as exc:
+            last = str(getattr(exc, "reason", exc))
+        time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"EOX's map server didn't send part of the picture ({last}).")
+
+
+def sat_vrt(sp: dict, tmp: Path) -> Path:
+    """A virtual mosaic of the downloaded tiles, in Web Mercator."""
+    z = sp["zoom"]
+    x0, y0, x1, y1 = sp["range"]
+    res = 2 * math.pi * WEB_R / (256 * 2 ** z)
+    ox, oy = -math.pi * WEB_R + x0 * 256 * res, math.pi * WEB_R - y0 * 256 * res
+    W, H = (x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256
+    lines = [f'<VRTDataset rasterXSize="{W}" rasterYSize="{H}">', "  <SRS>EPSG:3857</SRS>",
+             f"  <GeoTransform>{ox!r}, {res!r}, 0, {oy!r}, 0, {-res!r}</GeoTransform>"]
+    for band, colour in ((1, "Red"), (2, "Green"), (3, "Blue")):
+        lines.append(f'  <VRTRasterBand dataType="Byte" band="{band}">')
+        lines.append(f"    <ColorInterp>{colour}</ColorInterp>")
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                name = f"{z}_{x}_{y}.jpg"
+                if not (tmp / name).exists():
+                    continue
+                lines.append(f'    <SimpleSource><SourceFilename relativeToVRT="1">{name}</SourceFilename>'
+                             f"<SourceBand>{band}</SourceBand>"
+                             '<SourceProperties RasterXSize="256" RasterYSize="256" DataType="Byte" BlockXSize="256" BlockYSize="1"/>'
+                             '<SrcRect xOff="0" yOff="0" xSize="256" ySize="256"/>'
+                             f'<DstRect xOff="{(x - x0) * 256}" yOff="{(y - y0) * 256}" xSize="256" ySize="256"/></SimpleSource>')
+        lines.append("  </VRTRasterBand>")
+    lines.append("</VRTDataset>")
+    vrt = tmp / "mosaic.vrt"
+    vrt.write_text("\n".join(lines), encoding="utf-8")
+    return vrt
+
+
+def run_satellite(app, job: Job, p: dict, depth_final: Path) -> dict:
+    """Downloads and cuts the satellite picture for the box. Returns what was saved, or {"error": ...}.
+    A failure here never undoes the depth file."""
+    sp = sat_plan(p["bbox"])
+    if sp is None:
+        return {"error": "The box is too big for a satellite picture."}
+    out = depth_final.with_name(sat_name(depth_final.name))
+    part = out.with_name(out.name + ".part")
+    tmp = out.with_name(out.name + ".part-tiles")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    try:
+        z = sp["zoom"]
+        x0, y0, x1, y1 = sp["range"]
+        todo = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+        job.update(stage=f"Downloading the satellite picture from EOX ({len(todo):,} pieces)", percent=0.0)
+        done = [0]
+        lock = threading.Lock()
+
+        def one(xy):
+            fetch_sat_tile(z, xy[0], xy[1], tmp / f"{z}_{xy[0]}_{xy[1]}.jpg", job)
+            with lock:
+                done[0] += 1
+                job.update(percent=90.0 * done[0] / len(todo))
+
+        with ThreadPoolExecutor(max_workers=SAT_THREADS) as pool:
+            for _ in pool.map(one, todo):
+                pass
+        if job.cancel_requested:
+            return {"error": "cancelled"}
+        if not any(tmp.glob("*.jpg")):
+            return {"error": "EOX has no satellite picture for this box."}
+        vrt = sat_vrt(sp, tmp)
+        w, s, e, n = sp["bbox"]
+        lat = (s + n) / 2
+        rx = sp["res_m"] / (M_PER_DEG * math.cos(math.radians(lat)))
+        ry = sp["res_m"] / M_PER_DEG
+        cmd = [app.tools.gdalwarp, "-overwrite", "-q", "-s_srs", "EPSG:3857", "-t_srs", "EPSG:4326",
+               "-te", repr(w), repr(s), repr(e), repr(n), "-tr", repr(rx), repr(ry), "-r", "cubic",
+               "-co", "COMPRESS=LZW", "-co", "PHOTOMETRIC=RGB", "-of", "GTiff", str(vrt), str(part)]
+        job.add_log("$ " + " ".join(cmd))
+        job.update(stage="Cutting the satellite picture to the box", percent=92.0)
+        rc, tail = run_quiet(job, app.tools, cmd)
+        if rc != 0 or not part.exists():
+            return {"error": "GDAL couldn't make the satellite picture: " + (tail or f"exit code {rc}")}
+        os.replace(part, out)
+        return {"name": out.name, "path": str(out), "bytes": out.stat().st_size, "px": list(sp["px"]),
+                "res_m": sp["res_m"], "zoom": z, "credit": SAT_CREDIT}
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            part.unlink()
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- GDAL setup (private copy)
@@ -2083,6 +2275,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             p = parse_params(raw, self.app)
             plan = assess(p, self.app)
+            add_satellite_plan(plan, p)
         except NotReady as exc:
             return self._json(409, {"error": str(exc)})
         except ValueError as exc:
@@ -2253,6 +2446,11 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       <label for="outdir">Save to</label>
       <div class="pick"><input id="outdir" type="text" autocomplete="off" spellcheck="false"><button id="browse" type="button">Browse</button></div>
     </div>
+    <label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
+      <input id="sat" type="checkbox" style="margin-top:3px">
+      <span>Also save a satellite picture of the box (EOX Sentinel-2 cloudless, about 10 m), cut to the same box.
+        For laying over the land in AT5 Chart Maker. Small areas only; free for non-commercial use with EOX's credit.</span>
+    </label>
     <details style="margin-top:10px">
       <summary>More options</summary>
       <label class="f" style="margin-top:8px">Resampling
@@ -2285,7 +2483,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
 
   <footer>
     <p id="cite"></p>
-    <p style="margin-top:6px">Not for navigation. GDAL: <span id="gdalver"></span></p>
+    <p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. GDAL: <span id="gdalver"></span></p>
   </footer>
 </div>
 
@@ -2495,7 +2693,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     map.fitBounds(rect.getBounds().pad(0.25));
     $("preset").value = "";
   });
-  ["res", "crs", "resamp", "outdir"].forEach((id) => $(id).addEventListener("change", markDirty));
+  ["res", "crs", "resamp", "outdir", "sat"].forEach((id) => $(id).addEventListener("change", markDirty));
 
   // ---------- save-to folder chooser
   let pk = null;
@@ -2642,7 +2840,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       bbox: [box.w, box.s, box.e, box.n],
       zones: Array.from(document.querySelectorAll("#zones input:checked")).map((c) => c.value),
       crs: $("crs").value, resolution: $("res").value, resampling: $("resamp").value, out_dir: $("outdir").value.trim(),
-      base: baseOn, survey_prefs: surveyPrefs, survey_order: surveyOrder, blend: blendOn
+      base: baseOn, survey_prefs: surveyPrefs, survey_order: surveyOrder, blend: blendOn, satellite: $("sat").checked
     };
   }
   function markDirty() {
@@ -2667,6 +2865,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       add("Output", a.output_px[0].toLocaleString() + " \u00d7 " + a.output_px[1].toLocaleString() + " pixels, " + a.crs_label);
       add("Size", "up to " + sz(a.est_bytes) + " uncompressed. The finished file is usually 2\u20134\u00d7 smaller.");
       add("Format", a.format);
+      if (a.satellite) add("Satellite", "EOX Sentinel-2 cloudless, " + a.satellite.res_m + " m, " +
+        a.satellite.px[0].toLocaleString() + " \u00d7 " + a.satellite.px[1].toLocaleString() + " pixels (" + a.satellite.tiles.toLocaleString() + " pieces), saved next to the depths");
       add("Save in", a.out_dir);
       const b = el("div", "box"); b.appendChild(t); out.appendChild(b);
       lastEstimate = " \u00b7 \u2264 " + sz(a.est_bytes); refreshTag();
@@ -2716,6 +2916,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       if (r.valid_percent !== null) add("Has data", r.valid_percent.toFixed(0) + "% of the box");
       if (r.surveys_used && r.surveys_used.length) add("Surveys", r.surveys_used.join(", "));
       if (r.sources_path) add("Credits", r.sources_path);
+      if (r.satellite) add("Satellite", r.satellite.error ? "Not saved: " + r.satellite.error :
+        r.satellite.path + " (" + sz(r.satellite.bytes) + ")");
       b.appendChild(t);
       if (r.valid_percent !== null && r.valid_percent < 1) b.appendChild(el("p", "", "Almost all of this box is empty. It may be land or outside Australian waters."));
       const dl = el("a", "", "Save a copy to this device");
@@ -2875,7 +3077,8 @@ def run_setup_cli(app: App, assume_yes: bool) -> int:
 def run_cli(args, app: App) -> int:
     zones = "all" if args.zones == "all" else [z.strip() for z in args.zones.split(",") if z.strip()]
     raw = {"bbox": args.bbox, "zones": zones, "crs": args.crs, "resolution": args.res,
-           "resampling": args.resampling, "out_dir": args.out, "base": not args.no_base, "blend": not args.no_blend}
+           "resampling": args.resampling, "out_dir": args.out, "base": not args.no_base, "blend": not args.no_blend,
+           "satellite": args.satellite}
     if args.surveys in ("default", "none"):
         raw["surveys"] = args.surveys
     else:  # a list of survey ids: just those, in this order (first wins)
@@ -2886,6 +3089,7 @@ def run_cli(args, app: App) -> int:
     try:
         p = parse_params(raw, app)
         plan = assess(p, app)
+        add_satellite_plan(plan, p)
     except (ValueError, RuntimeError, NotReady) as exc:
         print("Error: " + str(exc))
         return 2
@@ -2902,6 +3106,9 @@ def run_cli(args, app: App) -> int:
         print(f"Detail     : {plan['res_m']:g} m. {plan['res_note']}")
         print(f"Output     : {plan['output_px'][0]} x {plan['output_px'][1]} px, up to {fmt_bytes(plan['est_bytes'])} uncompressed ({plan['format']})")
         print(f"Save in    : {plan['out_dir']}")
+    if plan.get("satellite"):
+        sp = plan["satellite"]
+        print(f"Satellite  : EOX Sentinel-2 cloudless, {sp['res_m']:g} m, {sp['px'][0]} x {sp['px'][1]} px ({sp['tiles']} pieces)")
     for msg in plan["warnings"]:
         print("Note       : " + msg)
     for msg in plan["errors"]:
@@ -2936,6 +3143,9 @@ def run_cli(args, app: App) -> int:
         print(f"Saved {r['path']} ({fmt_bytes(r['bytes'])})")
         if r.get("sources_path"):
             print(f"Credits {r['sources_path']}")
+        sat = r.get("satellite")
+        if sat:
+            print(f"Satellite {sat['path']} ({fmt_bytes(sat['bytes'])})" if "error" not in sat else f"Satellite picture not saved: {sat['error']}")
         if r["min"] is not None:
             print(f"Values {r['min']:.1f} to {r['max']:.1f}" + (f", data in {r['valid_percent']:.0f}% of the box" if r["valid_percent"] is not None else ""))
         return 0
@@ -2964,6 +3174,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-base", action="store_true", help="with --bbox: leave out the IMAS composite (surveys only)")
     ap.add_argument("--no-blend", action="store_true",
                     help="with --bbox: don't blend survey edges into IMAS (keep hard edges; needs GDAL 3.11+ to blend)")
+    ap.add_argument("--satellite", action="store_true",
+                    help="with --bbox: also save EOX's Sentinel-2 cloudless picture of the box (small areas only)")
     ap.add_argument("--catalogue", help="use this surveys.json instead of the online list (testing)")
     ap.add_argument("--yes", action="store_true", help="don't ask for confirmation (with --bbox or --setup)")
     args = ap.parse_args(argv)

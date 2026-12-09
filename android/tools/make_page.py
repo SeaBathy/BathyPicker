@@ -60,8 +60,8 @@ sub('  $("outdir").value = CFG.outDir;\n', "")
 sub('  ["res", "crs", "resamp", "outdir"].forEach', '  ["res", "crs", "resamp"].forEach')
 
 # Footer: the app version in place of GDAL's.
-sub('<p style="margin-top:6px">Not for navigation. GDAL: <span id="gdalver"></span></p>',
-    '<p style="margin-top:6px">Not for navigation. BathyPicker for Android <span id="gdalver"></span>. '
+sub('<p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. GDAL: <span id="gdalver"></span></p>',
+    '<p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. BathyPicker for Android <span id="gdalver"></span>. '
     '<a href="https://github.com/SeaBathy/BathyPicker">Source and licences</a></p>')
 sub('  $("gdalver").textContent = CFG.gdalVersion || "not installed yet";', '  $("gdalver").textContent = CFG.appVersion;')
 

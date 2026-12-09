@@ -5,7 +5,7 @@ Draw a box, get one depth GeoTIFF: 10 m detail along the coast, and down to 0.5 
 original survey exists. Free and open source.</p>
 
 <p align="center">
-  <img alt="Version 1.2.4" src="https://img.shields.io/badge/version-1.2.4-0f766e">
+  <img alt="Version 1.2.5" src="https://img.shields.io/badge/version-1.2.5-0f766e">
   <img alt="Windows, macOS, Linux or Android" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-0078d4">
   <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-3776ab?logo=python&logoColor=white">
   <img alt="Data IMAS and AusSeabed, CC BY 4.0" src="https://img.shields.io/badge/data-IMAS%20%2B%20AusSeabed%20CC%20BY%204.0-orange">
@@ -33,6 +33,9 @@ most mapping software. It runs on a computer, or as an [Android app](#android-ap
 builds the file right on your phone.
 
 > **Not for navigation.** This is survey data for planning and interest, not a nautical chart.
+> Depths can be old, coarse or wrong. BathyPicker is free software with no warranty, to the extent
+> the law allows; your rights under the Australian Consumer Law are not affected.
+> Full terms: [seabathy.com/terms](https://seabathy.com/terms)
 
 **New here?** The [how-to guide](https://seabathy.com/guide) shows the whole path in a few minutes: get a free depth file with BathyPicker, open it on your phone or PC, and put it on your chartplotter with AT5 Chart Maker.
 
@@ -56,9 +59,10 @@ builds the file right on your phone.
 | 🗺️ **Pick on a map** | Drag a box over any Australian waters on a satellite or street map, type the corners, or jump to a preset. |
 | 🧩 **One merged file** | All 8 depth zones (shallow, mesophotic, rariphotic, upper, mid and lower slope, abyss, hadal) merged into a single Cloud-Optimized GeoTIFF. |
 | 🔍 **Original surveys on top** | Where a finer survey exists (0.2–7 m), it goes on top of IMAS. You choose which, and in what order. On the computer and the phone. |
-| 🪡 **No steps at survey edges** | Each survey fades into what's underneath over 200–500 m at its edges, so there's no cliff where it ends. Further in, its depths are exact. |
+| 🪡 **No steps at survey edges** | Each survey fades into what's underneath over 200–500 m at its edges, so there's no cliff where it ends. Further in, the survey's depths are used unchanged. |
 | ⚡ **Only what you need** | Streams just your box from the IMAS and AusSeabed servers, never whole files. |
 | 📏 **Sensible sizes** | *Check size* shows the pixels and file size first. *Automatic* detail picks the finest that fits under 8 GB. |
+| 🛰️ **Satellite picture too** | Tick one box and the same area comes as a satellite picture as well (EOX Sentinel-2 cloudless, about 10 m), cut to the box, for laying over the land in AT5 Chart Maker. Small areas only. On the computer. |
 | 📝 **Credits included** | Every GeoTIFF gets a `_sources.txt` file listing the data used, for the CC BY 4.0 credit. |
 | 🧭 **Your choice of coordinates** | WGS84 lat/long (what SeaBathy and most apps read) or GDA2020 Australian Albers (metres). |
 | 📱 **Android app** | The same map as a phone app, original surveys and blended edges included. Builds the GeoTIFF on the phone, saves it to Downloads and opens it straight in SeaBathy. |
@@ -212,7 +216,7 @@ empty (NoData).
 |---|---|
 | **Phone** | [SeaBathy for Android](https://github.com/SeaBathy/seabathy-android): **Settings → Load GeoTIFF**, then pick it from *Download/BathyPicker*. Or press **Open** in the BathyPicker app. Colour it by depth, fly over it in 3D, use it offline. |
 | **PC** | [SeaBathy Desktop](https://github.com/SeaBathy/seabathy-desktop): drag the file onto the window. |
-| **Chartplotter** | [AT5 Chart Maker](https://github.com/SeaBathy/AT5-Chart-Maker): drag the file in, press **Convert**, copy the folder to the SD card. Simrad, Lowrance and B&G units get a shaded depth picture and contour lines. |
+| **Chartplotter** | [AT5 Chart Maker](https://github.com/SeaBathy/AT5-Chart-Maker): drag the file in, press **Convert**, copy the folder to the SD card. Simrad, Lowrance and B&G units get a shaded depth picture and contour lines. With a `_satellite.tif` next to it, the islands and shore show as the satellite photo. |
 | **GIS** | QGIS, ArcGIS, Global Mapper and anything else that reads GeoTIFF. |
 
 For the plotter, a small depth range (such as 0–30 m) in AT5 Chart Maker shows reefs in the most
@@ -241,6 +245,7 @@ python3 bathy_picker.py --help                                     # every optio
 | `--surveys` | With `--bbox`: `default` (the usual picks), `none` (IMAS only), or survey ids separated by commas, top first |
 | `--no-base` | With `--bbox`: surveys only, no IMAS underneath |
 | `--no-blend` | With `--bbox`: hard survey edges instead of blended ones |
+| `--satellite` | With `--bbox`: also save EOX's satellite picture of the box as `<name>_satellite.tif` (small areas only) |
 | `--catalogue` | Use this survey list file instead of the online one |
 
 Without `--yes`, a `--bbox` run prints the surveys in the box with their ids, so you can copy
@@ -278,6 +283,10 @@ The survey list itself is made with `tools/build_catalogue.py`; see
 - **When IMAS's server is down:** Geoscience Australia's AusBathyTopo depth models and
   compilations, and AusSeabed surveys (Geoscience Australia and partners), licensed
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The `_sources.txt` lists each one used.
+- **Satellite picture (if you tick it):** EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH
+  (Contains modified Copernicus Sentinel data 2024), CC BY-NC-SA 4.0: free for non-commercial use with
+  that credit, which goes in the `_sources.txt`. EOX sells offline copies of bigger areas, so BathyPicker
+  saves small areas only.
 - **Map in the page:** EOxCloudless by EOX (CC BY-NC-SA 4.0, viewed online only) and OpenStreetMap, credited on
   the map, drawn with [Leaflet](https://leafletjs.com) (BSD 2-Clause), which is included in the Android
   app. **Your own map link** in the map's layer menu adds any other tile map (Esri's, for example) under
