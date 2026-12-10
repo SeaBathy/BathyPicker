@@ -2,7 +2,7 @@
 
 BathyPicker's own code is under the GNU GPL-3.0 in [`LICENSE`](LICENSE). It uses, or
 `BathyPicker.exe` and `BathyPicker.apk` include, the software and data below under their own licences. The full
-licence texts are in the [`licenses`](licenses) folder, and inside the exe and the app (the app from 1.2.8): *Licences and credits*
+licence texts are in the [`licenses`](licenses) folder, and inside the exe and the app: *Licences and credits*
 at the foot of the page (or `BathyPicker.exe --licences`).
 
 ## Included in `BathyPicker.exe`

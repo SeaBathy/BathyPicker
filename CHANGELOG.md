@@ -4,16 +4,15 @@
 
 Credits and wording; GeoTIFFs are built exactly as before.
 
-- **Licences inside.** The exe now carries BathyPicker's licence, the notices and every licence text:
-  *Licences and credits* at the foot of the page, or `--licences`.
+- **Licences inside.** The exe and the Android app now carry BathyPicker's licence, the notices and
+  every licence text: *Licences and credits* at the foot of the page, or `--licences`.
 - **Credits stay with the pictures.** EOX's credit and terms are written inside `_satellite.tif`, and
   Digital Earth Australia's and ESA WorldCover's inside `_land.tif`, as well as in the `_sources.txt`.
 - **Whose limit it is.** The limit of 30,000 map pieces for a satellite picture is BathyPicker's own.
   The messages called it EOX's, which was wrong: EOX publishes no number.
 - The notices and README now cover the satellite picture and the land map's sources, and "no
   warranty" says "to the extent the law allows".
-- The Android download is still 1.2.5. Its update, with the same licences inside, follows once it has
-  been tried on a phone. It still has no satellite picture.
+- The Android app catches up to the same version number. It still has no satellite picture.
 
 ## 1.2.7 (2026-12-09)
 
