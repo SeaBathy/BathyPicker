@@ -31,6 +31,11 @@ cp -r assets build/apk/assets
 cp ../catalogue/surveys.json build/apk/assets/surveys.json
 # AusSeabed's sources, for when IMAS's server is down (the same list as the desktop version).
 cp ../catalogue/ausseabed.json build/apk/assets/ausseabed.json
+# The notices, the GPL and the licence texts, shown by the page's "Licences and credits".
+for f in ../THIRD_PARTY_NOTICES.md ../LICENSE ../licenses/*.txt; do
+    case "$f" in *Python*) continue;; esac   # only the exe includes Python
+    printf '==== %s ====\n\n' "$(basename "$f")"; cat "$f"; printf '\n\n'
+done > build/apk/assets/licences.txt
 
 "$BT/aapt2$EXE" compile --dir res -o build/apk/res/compiled.zip
 "$BT/aapt2$EXE" link -o build/apk/unsigned.apk -I "$JAR" \

@@ -5,7 +5,7 @@ Draw a box, get one depth GeoTIFF: 10 m detail along the coast, and down to 0.5 
 original survey exists. Free and open source.</p>
 
 <p align="center">
-  <img alt="Version 1.2.7" src="https://img.shields.io/badge/version-1.2.7-0f766e">
+  <img alt="Version 1.2.8" src="https://img.shields.io/badge/version-1.2.8-0f766e">
   <img alt="Windows, macOS, Linux or Android" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-0078d4">
   <img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-3776ab?logo=python&logoColor=white">
   <img alt="Data IMAS and AusSeabed, CC BY 4.0" src="https://img.shields.io/badge/data-IMAS%20%2B%20AusSeabed%20CC%20BY%204.0-orange">
@@ -262,12 +262,13 @@ python3 bathy_picker.py --bbox 148.30 -42.18 148.36 -42.14 --res 1 --yes    # bu
 
 ```bash
 pip install pyinstaller
-pyinstaller --onefile --console --name BathyPicker --add-data "catalogue/surveys.json;catalogue" --add-data "catalogue/ausseabed.json;catalogue" launcher.py
+pyinstaller --onefile --console --name BathyPicker --add-data "catalogue/surveys.json;catalogue" --add-data "catalogue/ausseabed.json;catalogue" --add-data "LICENSE;." --add-data "THIRD_PARTY_NOTICES.md;." --add-data "licenses;licenses" launcher.py
 ```
 
 `launcher.py` starts `bathy_picker.py` unchanged. It only adds what a single exe needs, and
 keeps the window open after an error so it can be read. The survey list goes inside the exe, so
-it works offline; when online, BathyPicker fetches the newest list from this repository.
+it works offline; when online, BathyPicker fetches the newest list from this repository. The
+licence and notices go inside too: *Licences and credits* at the foot of the page, or `--licences`.
 
 The survey list itself is made with `tools/build_catalogue.py`; see
 [`tools/CATALOGUE.md`](tools/CATALOGUE.md).
@@ -287,12 +288,17 @@ The survey list itself is made with `tools/build_catalogue.py`; see
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The `_sources.txt` lists each one used.
 - **Satellite picture (if you tick it):** EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH
   (Contains modified Copernicus Sentinel data 2024), CC BY-NC-SA 4.0: free for non-commercial use with
-  that credit, which goes in the `_sources.txt`. EOX sells offline copies of bigger areas, so BathyPicker
-  saves small areas only.
-- **Map in the page:** EOxCloudless by EOX (CC BY-NC-SA 4.0, viewed online only) and OpenStreetMap, credited on
+  that credit, which goes in the `_sources.txt` and inside the picture's file. Keep it with anything you
+  make from the picture. EOX sells offline copies, so BathyPicker saves small areas only: at most 30,000
+  map pieces at a time, a limit of its own.
+- **Land map (with a satellite picture):** Digital Earth Australia Intertidal, Geoscience Australia
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), and © ESA WorldCover project 2021 / Contains
+  modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0). BathyPicker
+  sorts their classes into land, tidal ground and water.
+- **Map in the page:** EOxCloudless by EOX (CC BY-NC-SA 4.0) and OpenStreetMap, viewed online and credited on
   the map, drawn with [Leaflet](https://leafletjs.com) (BSD 2-Clause), which is included in the Android
-  app. **Your own map link** in the map's layer menu adds any other tile map (Esri's, for example) under
-  your own terms with that provider.
+  app. **Your own map link** in the map's layer menu adds any other tile map under
+  your own terms with its provider.
 - **GDAL** (MIT), downloaded on first use if needed, not included here. The Android app doesn't use it.
 - **The exe** is built with [PyInstaller](https://pyinstaller.org) and includes Python (PSF licence).
 - **BathyPicker's code:** GNU GPL-3.0, see [LICENSE](LICENSE): free to use, change and share; anyone who shares a copy or a changed version must keep it free and open source under the same licence.

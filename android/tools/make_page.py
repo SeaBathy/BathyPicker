@@ -55,14 +55,17 @@ sub('    <details style="margin-top:10px">\n      <summary>More options</summary
 sub(" WGS84 lat/long is what SeaBathy reads. The folder is on the computer running this script.</p>",
     " WGS84 lat/long is what SeaBathy reads.</p>")
 cut('<dialog id="picker"', '<script src="leaflet/leaflet.js">')
+# The satellite picture needs GDAL: its ticks go with the folder picker above, and this is the rest.
+cut('  $("satonly").addEventListener(', "  // ---------- save-to folder chooser")
+sub(', satellite: $("sat").checked,\n      satellite_only: $("satonly").checked, match_tif: $("satonly").checked ? $("matchtif").value.trim() : ""\n', "\n")
 cut("  // ---------- save-to folder chooser", "  // ---------- assess")
 sub('  $("outdir").value = CFG.outDir;\n', "")
-sub('  ["res", "crs", "resamp", "outdir"].forEach', '  ["res", "crs", "resamp"].forEach')
+sub('  ["res", "crs", "resamp", "outdir", "sat", "matchtif"].forEach', '  ["res", "crs", "resamp"].forEach')
 
 # Footer: the app version in place of GDAL's.
-sub('<p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. GDAL: <span id="gdalver"></span></p>',
-    '<p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. BathyPicker for Android <span id="gdalver"></span>. '
-    '<a href="https://github.com/SeaBathy/BathyPicker">Source and licences</a></p>')
+sub('<p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty, to the extent the law allows. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. GDAL: <span id="gdalver"></span></p>',
+    '<p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty, to the extent the law allows. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. BathyPicker for Android <span id="gdalver"></span>. '
+    '<a href="https://github.com/SeaBathy/BathyPicker">Source code</a></p>')
 sub('  $("gdalver").textContent = CFG.gdalVersion || "not installed yet";', '  $("gdalver").textContent = CFG.appVersion;')
 
 # Talk to the app through its bridge instead of HTTP.
@@ -102,7 +105,7 @@ sub('"In SeaBathy, import it by browsing to the folder under This device, not Re
     '"In SeaBathy, import it by browsing to Download/BathyPicker under This device, not Recent."')
 
 # Leftover references to the removed bits.
-for gone in ("CFG.setup", "TOKEN", "pk-", "setup-", "/files/"):
+for gone in ("CFG.setup", "TOKEN", "pk-", "setup-", "/files/", '$("sat', '$("match', "tifbox"):
     if gone in html:
         sys.exit(f"make_page: {gone!r} is still in the page")
 

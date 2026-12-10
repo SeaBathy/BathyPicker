@@ -1,5 +1,20 @@
 # Changes
 
+## 1.2.8 (2026-12-10)
+
+Credits and wording; GeoTIFFs are built exactly as before.
+
+- **Licences inside.** The exe now carries BathyPicker's licence, the notices and every licence text:
+  *Licences and credits* at the foot of the page, or `--licences`.
+- **Credits stay with the pictures.** EOX's credit and terms are written inside `_satellite.tif`, and
+  Digital Earth Australia's and ESA WorldCover's inside `_land.tif`, as well as in the `_sources.txt`.
+- **Whose limit it is.** The limit of 30,000 map pieces for a satellite picture is BathyPicker's own.
+  The messages called it EOX's, which was wrong: EOX publishes no number.
+- The notices and README now cover the satellite picture and the land map's sources, and "no
+  warranty" says "to the extent the law allows".
+- The Android download is still 1.2.5. Its update, with the same licences inside, follows once it has
+  been tried on a phone. It still has no satellite picture.
+
 ## 1.2.7 (2026-12-09)
 
 - **Land map with every satellite picture.** BathyPicker also saves `<name>_land.tif`: what is land
@@ -9,7 +24,7 @@
   it to put the picture on the real land only, whatever colour the water is (muddy water and mud
   flats no longer get the photo). Credits go in the sources file.
 - **Satellite pictures at full detail, any size.** The 8,000-pixel limit is gone: the picture is
-  always EOX's full 10 m detail. Only boxes needing more than EOX's 30,000 map pieces (about
+  always EOX's full 10 m detail. Only boxes needing more than 30,000 map pieces (about
   440 km a side) get a coarser picture.
 
 ## 1.2.6 (2026-12-09)

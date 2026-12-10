@@ -2,7 +2,8 @@
 
 BathyPicker's own code is under the GNU GPL-3.0 in [`LICENSE`](LICENSE). It uses, or
 `BathyPicker.exe` and `BathyPicker.apk` include, the software and data below under their own licences. The full
-licence texts are in the [`licenses`](licenses) folder.
+licence texts are in the [`licenses`](licenses) folder, and inside the exe and the app (the app from 1.2.8): *Licences and credits*
+at the foot of the page (or `BathyPicker.exe --licences`).
 
 ## Included in `BathyPicker.exe`
 
@@ -43,14 +44,17 @@ include GDAL itself.
 | --- | --- | --- |
 | Depth data | Flukes, E. (2026). *Multi-resolution bathymetry composite surface for Australian waters (EEZ)* [Data set]. Institute for Marine and Antarctic Studies. https://doi.org/10.25959/Y9VF-V723 | [CC BY 4.0](licenses/CC-BY-4.0.txt): credit IMAS when you share files you make with it. Not for navigation. |
 | Original surveys (on top of the depth data, computer and phone) | © Commonwealth of Australia (Geoscience Australia). AusSeabed bathymetry data. Each GeoTIFF's `_sources.txt` names every survey used, with its link | [CC BY 4.0](licenses/CC-BY-4.0.txt): keep the credit when you share files made with them. Read straight from AusSeabed's public download site; not hosted or changed by BathyPicker, apart from a stated depth shift to sea level where the list says so. Not for navigation. |
-| Satellite map in the page | EOxCloudless by EOX: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)", shown on the map | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use with the credit. Viewed online only; neither app saves these tiles for offline use |
-| Your own map link (optional) | Whatever map you add; Esri links are shown with "Powered by Esri" | That provider's own terms, which are up to you to check |
+| Satellite map in the page | EOxCloudless by EOX: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)", shown on the map | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use with the credit. The map in the page is viewed online only |
+| Satellite picture of the box (computer only, if you tick it or use `--satellite`, `--satellite-only` or `--satellite-for`) | The same EOxCloudless map and credit, written in the picture's file and its `_sources.txt` | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use, keep the credit, and share what you make from it under the same licence. Cut to the box and reprojected. At most 30,000 map pieces a picture, BathyPicker's own limit |
+| Land map made with a satellite picture, in Australia | Digital Earth Australia Intertidal, Geoscience Australia, https://knowledge.dea.ga.gov.au/data/product/dea-intertidal/ | [CC BY 4.0](licenses/CC-BY-4.0.txt). Read straight from Digital Earth Australia's public files; its classes are sorted into land, tidal ground and water |
+| Land map made with a satellite picture, everywhere | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, https://esa-worldcover.org | [CC BY 4.0](licenses/CC-BY-4.0.txt). Read straight from ESA WorldCover's public files; its classes are sorted into land and water |
+| Your own map link (optional) | Whatever map you add | That provider's own terms, which are up to you to check |
 | Street map in the page | © OpenStreetMap contributors, shown on the map | Viewed online only, under the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) |
 
 ## Depth sources outside Australia (Android engine)
 
 The Android app's depth engine includes code (`World.java`, shared with the SeaBathy app) that can
-read depths outside Australia from the sources below. BathyPicker 1.2.4 builds Australian boxes
+read depths outside Australia from the sources below. BathyPicker builds Australian boxes
 only and doesn't start these downloads; they are listed so their credits and terms are on record.
 When used, each GeoTIFF's `_sources.txt` gives the credit and licence below.
 
@@ -66,5 +70,5 @@ When used, each GeoTIFF's `_sources.txt` gives the credit and licence below.
 None of these are for navigation.
 
 BathyPicker is an independent project, not made or endorsed by IMAS, the University of
-Tasmania, Geoscience Australia, AusSeabed, EOX, Esri, the OpenStreetMap Foundation or any of the
+Tasmania, Geoscience Australia, AusSeabed, EOX, ESA, the OpenStreetMap Foundation or any of the
 depth sources above.

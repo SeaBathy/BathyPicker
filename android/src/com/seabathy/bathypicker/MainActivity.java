@@ -152,6 +152,7 @@ public final class MainActivity extends Activity {
         if (path.endsWith(".js")) return "application/javascript";
         if (path.endsWith(".png")) return "image/png";
         if (path.endsWith(".svg")) return "image/svg+xml";
+        if (path.endsWith(".txt")) return "text/plain";
         return "application/octet-stream";
     }
 

@@ -166,7 +166,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
 
   <footer>
     <p id="cite"></p>
-    <p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. BathyPicker for Android <span id="gdalver"></span>. <a href="https://github.com/SeaBathy/BathyPicker">Source and licences</a></p>
+    <p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty, to the extent the law allows. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. BathyPicker for Android <span id="gdalver"></span>. <a href="https://github.com/SeaBathy/BathyPicker">Source code</a></p>
+    <details id="licences" style="margin-top:6px"><summary>Licences and credits</summary><pre id="lictext"></pre></details>
   </footer>
 </div>
 
@@ -228,6 +229,16 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     $("zones").appendChild(lab);
   });
 
+  // ---------- licences, read when opened
+  $("licences").addEventListener("toggle", () => {
+    const out = $("lictext");
+    if (!$("licences").open || out.textContent) return;
+    out.textContent = "Loading\u2026";
+    fetch("licences.txt").then((r) => { if (!r.ok) throw new Error(); return r.text(); })
+      .then((t) => { out.textContent = t; })
+      .catch(() => { out.textContent = "Couldn't read them here. They are at https://github.com/SeaBathy/BathyPicker"; });
+  });
+
   // ---------- map
   const map = L.map("map", { zoomControl: false, minZoom: 3, maxBounds: [[-68, 60], [2, 180]], maxBoundsViscosity: 1.0 });
   const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -235,7 +246,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
   // EOxCloudless by EOX (10 m, CC BY-NC-SA 4.0): free to use with its credit, viewed online only.
   const sat = L.tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg",
     { maxZoom: 19, maxNativeZoom: 14, attribution: 'EOxCloudless <a href="https://cloudless.eox.at">https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)' });
-  // Any other tile map, for example Esri World Imagery, under your own terms with that provider.
+  // Any other tile map, under your own terms with its provider.
   const own = L.tileLayer("", { maxZoom: 19 });
   const OWN_KEY = "bathypicker-map-link";
   let ownCredit = "";   // shown only while your own map is on screen
@@ -243,8 +254,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
   function useOwnLink() {
     let url = "";
     try { url = localStorage.getItem(OWN_KEY) || ""; } catch (e) {}
-    const typed = prompt("Your own map link: a tile address with {z}, {x} and {y} in it, for example from Esri or another " +
-      "provider whose terms allow your use.", url);
+    const typed = prompt("Your own map link: a tile address with {z}, {x} and {y} in it, from a provider " +
+      "whose terms allow your use.", url);
     if (typed === null) return false;
     url = typed.trim();
     if (!/^https?:\/\//i.test(url) || !/\{z\}/.test(url) || !/\{x\}/.test(url) || !/\{y\}/.test(url)) {
@@ -253,7 +264,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     }
     try { localStorage.setItem(OWN_KEY, url); } catch (e) {}
     if (ownCredit) map.attributionControl.removeAttribution(ownCredit);
-    ownCredit = /arcgis/i.test(url) ? "Your map link &middot; Powered by Esri" : "Your map link";
+    ownCredit = "Your map link";
     map.attributionControl.addAttribution(ownCredit);
     own.setUrl(url);
     return true;
@@ -365,7 +376,6 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     $("preset").value = "";
   });
   ["res", "crs", "resamp"].forEach((id) => $(id).addEventListener("change", markDirty));
-
   // ---------- assess
   // Original surveys: a layer list, the top of the list wins where they overlap. (This sits after
   // the "assess" marker on purpose: android/tools/make_page.py cuts everything above it up to the
@@ -496,7 +506,18 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       const s = document.querySelector('[data-res="' + z.key + '"]');
       if (s) s.textContent = z.covered ? (z.native_res_m + " m") : "no coverage";
     });
-    renderSurveys(a, out);
+    if (!a.satellite_only) renderSurveys(a, out);
+    if (a.satellite_only && a.satellite) {
+      const t = el("table");
+      const add = (k, v) => { const tr = el("tr"); tr.appendChild(el("th", "", k)); tr.appendChild(el("td", "", v)); t.appendChild(tr); };
+      add("Box", a.box_km[0] + " \u00d7 " + a.box_km[1] + " km");
+      add("Satellite", "EOX Sentinel-2 cloudless, " + a.satellite.res_m + " m, " + a.satellite.px[0].toLocaleString() + " \u00d7 " +
+        a.satellite.px[1].toLocaleString() + " pixels (" + a.satellite.tiles.toLocaleString() + " pieces)");
+      add("Save as", a.out_path);
+      if (a.match_note) add("Note", a.match_note);
+      const b = el("div", "box"); b.appendChild(t); out.appendChild(b);
+      lastEstimate = ""; refreshTag();
+    }
     if (a.res_m) {
       const t = el("table");
       const add = (k, v) => { const tr = el("tr"); tr.appendChild(el("th", "", k)); tr.appendChild(el("td", "", v)); t.appendChild(tr); };
@@ -505,6 +526,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       add("Output", a.output_px[0].toLocaleString() + " \u00d7 " + a.output_px[1].toLocaleString() + " pixels, " + a.crs_label);
       add("Size", "up to " + sz(a.est_bytes) + " uncompressed. The finished file is usually 2\u20134\u00d7 smaller.");
       add("Format", a.format);
+      if (a.satellite) add("Satellite", "EOX Sentinel-2 cloudless, " + a.satellite.res_m + " m, " +
+        a.satellite.px[0].toLocaleString() + " \u00d7 " + a.satellite.px[1].toLocaleString() + " pixels (" + a.satellite.tiles.toLocaleString() + " pieces), saved next to the depths");
       add("Save in", a.out_dir);
       const b = el("div", "box"); b.appendChild(t); out.appendChild(b);
       lastEstimate = " \u00b7 \u2264 " + sz(a.est_bytes); refreshTag();
@@ -554,6 +577,10 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
       if (r.valid_percent !== null) add("Has data", r.valid_percent.toFixed(0) + "% of the box");
       if (r.surveys_used && r.surveys_used.length) add("Surveys", r.surveys_used.join(", "));
       if (r.sources_path) add("Credits", r.sources_path);
+      if (r.satellite) add("Satellite", r.satellite.error ? "Not saved: " + r.satellite.error :
+        r.satellite.path + " (" + sz(r.satellite.bytes) + ")");
+      const lm = r.land || (r.satellite && r.satellite.land);
+      if (lm) add("Land map", lm.error ? "Not saved: " + lm.error : lm.path + " (" + lm.from + ")");
       b.appendChild(t);
       if (r.valid_percent !== null && r.valid_percent < 1) b.appendChild(el("p", "", "Almost all of this box is empty. It may be land or outside Australian waters."));
       if (r.uri) {

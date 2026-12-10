@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-APP_VERSION = "1.2.7"
+APP_VERSION = "1.2.8"
 BASE_URL = "https://data.imas.utas.edu.au/attachments/69e9ac91-babe-47ed-8c37-0ef08f29338a/bathymetry/"
 DOI_URL = "https://doi.org/10.25959/Y9VF-V723"
 CITATION = (
@@ -411,6 +411,22 @@ def gdal_version_tuple(tools: Tools) -> tuple:
 def bundled_catalogue_path() -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return base / "catalogue" / "surveys.json"
+
+
+def licence_text() -> str:
+    """The notices, the GPL and every licence text, from beside the script or inside the exe."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    parts = []
+    for path in [base / "THIRD_PARTY_NOTICES.md", base / "LICENSE", *sorted((base / "licenses").glob("*.txt"))]:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        parts.append(f"==== {path.name} ====\n\n{text.strip()}\n")
+    if not parts:
+        return ("BathyPicker is free software under the GNU GPL-3.0. Its licence and the notices for what it uses are at "
+                "https://github.com/SeaBathy/BathyPicker\n")
+    return f"BathyPicker {APP_VERSION}: licences and credits\n\n" + "\n\n".join(parts)
 
 
 def clean_survey(s: dict):
@@ -1755,8 +1771,9 @@ def run_build(app, job: Job, p: dict, plan: dict):
 # --------------------------------------------------------------------------- satellite picture (EOX)
 # A picture of the same box from EOX's Sentinel-2 cloudless map, as an RGB GeoTIFF in WGS84 lat/long,
 # cut to the box: AT5 Chart Maker lays it over the land of a depth picture. EOX's map is free for
-# non-commercial use with its credit, and EOX sells offline copies, so only small areas are saved
-# (the same limit as the SeaBathy app).
+# non-commercial use with its credit, and EOX sells offline copies, so only small areas are saved:
+# SAT_MAX_TILES is SeaBathy's own limit, the same as in the SeaBathy app (EOX publishes no number).
+# The credit goes inside the picture's file as well as in _sources.txt, so it stays with a copy.
 
 SAT_URL = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg"
 SAT_CREDIT = ("EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH "
@@ -1796,7 +1813,7 @@ def sat_plan(bbox):
         tiles = (x1 - x0 + 1) * (y1 - y0 + 1)
         res_m = 2 * math.pi * WEB_R / (256 * 2 ** z) * math.cos(math.radians(lat))
         px = (max(1, math.ceil(wm / res_m)), max(1, math.ceil(hm / res_m)))
-        if tiles <= SAT_MAX_TILES:   # EOX's limit on map pieces; no limit on the picture's size
+        if tiles <= SAT_MAX_TILES:   # BathyPicker's own limit on map pieces; none on the picture's size
             return {"zoom": z, "tiles": tiles, "range": (x0, y0, x1, y1), "res_m": round(res_m, 2), "px": px,
                     "bbox": bbox, "credit": SAT_CREDIT}
     return None
@@ -1809,12 +1826,19 @@ def add_satellite_plan(plan: dict, p: dict):
     sp = sat_plan(p["bbox"])
     plan["satellite"] = sp
     if sp is None:
-        plan["warnings"].append("The box is too big for a satellite picture (EOX's pictures are saved for small areas "
-                                "only). The depths are still built; pick a smaller box for the picture.")
+        plan["warnings"].append("The box is too big for a satellite picture (BathyPicker saves small areas only). "
+                                "The depths are still built; pick a smaller box for the picture.")
     elif sp["zoom"] < SAT_MAX_ZOOM:
         plan["warnings"].append(f"The satellite picture will be at about {sp['res_m']:g} m, coarser than the pictures' "
-                                f"10 m: at full detail the box needs more than EOX's {SAT_MAX_TILES:,} map pieces. "
-                                "A smaller box gets full detail.")
+                                f"10 m: at full detail the box needs more than the {SAT_MAX_TILES:,} map pieces "
+                                "BathyPicker saves at a time. A smaller box gets full detail.")
+
+
+def credit_tags(credit: str) -> str:
+    """Virtual-file metadata that gdalwarp copies into the GeoTIFF itself (its Copyright tag)."""
+    text = credit.replace("\u00a9", "(c)").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return (f'<Metadata><MDI key="TIFFTAG_COPYRIGHT">{text}</MDI>'
+            f'<MDI key="TIFFTAG_SOFTWARE">BathyPicker {APP_VERSION}</MDI></Metadata>')
 
 
 def sat_name(depth_name: str) -> str:
@@ -1844,12 +1868,12 @@ def sat_only_plan(p: dict, app) -> dict:
     plan["filename"] = Path(plan["out_path"]).name
     plan["out_dir"] = str(Path(plan["out_path"]).parent)
     if sp is None:
-        plan["errors"].append("The box is too big for a satellite picture: EOX's pictures are saved for small areas only. "
+        plan["errors"].append("The box is too big for a satellite picture: BathyPicker saves small areas only. "
                               "Pick a smaller box.")
     elif sp["zoom"] < SAT_MAX_ZOOM:
         plan["warnings"].append(f"The picture will be at about {sp['res_m']:g} m, coarser than the pictures' 10 m: at full "
-                                f"detail the box needs more than EOX's {SAT_MAX_TILES:,} map pieces. A smaller box gets "
-                                "full detail.")
+                                f"detail the box needs more than the {SAT_MAX_TILES:,} map pieces BathyPicker saves at a "
+                                "time. A smaller box gets full detail.")
     if Path(plan["out_path"]).exists():
         plan["warnings"].append(f"{plan['filename']} is already there; it will be replaced.")
     return plan
@@ -1916,7 +1940,8 @@ def sat_vrt(sp: dict, tmp: Path) -> Path:
     ox, oy = -math.pi * WEB_R + x0 * 256 * res, math.pi * WEB_R - y0 * 256 * res
     W, H = (x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256
     lines = [f'<VRTDataset rasterXSize="{W}" rasterYSize="{H}">', "  <SRS>EPSG:3857</SRS>",
-             f"  <GeoTransform>{ox!r}, {res!r}, 0, {oy!r}, 0, {-res!r}</GeoTransform>"]
+             f"  <GeoTransform>{ox!r}, {res!r}, 0, {oy!r}, 0, {-res!r}</GeoTransform>",
+             "  " + credit_tags(f"{SAT_CREDIT}. {SAT_TERMS}")]
     for band, colour in ((1, "Red"), (2, "Green"), (3, "Blue")):
         lines.append(f'  <VRTRasterBand dataType="Byte" band="{band}">')
         lines.append(f"    <ColorInterp>{colour}</ColorInterp>")
@@ -2105,6 +2130,7 @@ def make_land_map(app, job: Job, bbox, sat_path: Path) -> dict:
         bands = ("0:0,1:0,2:0,3:0,4:255", "0:0,1:0,2:255,3:0,4:0", "0:0,1:255,2:0,3:255,4:0")
         rgb = tmp / "rgb.vrt"
         rgb.write_text(f'<VRTDataset rasterXSize="{nx}" rasterYSize="{ny}"><SRS>{srs}</SRS><GeoTransform>{gt}</GeoTransform>'
+                       + credit_tags("Made from: " + "; ".join(credits))
                        + "".join(f'<VRTRasterBand dataType="Byte" band="{i + 1}">{_lut_source(str(cls), 1, lut, None, size)}'
                                  f'</VRTRasterBand>' for i, lut in enumerate(bands))
                        + "</VRTDataset>", encoding="utf-8")
@@ -2417,6 +2443,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "Open the URL the script printed, including the ?t= key."})
             page = HTML.replace("__CONFIG__", self.app.config_json()).replace("__TOKEN__", self.app.token)
             return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+        if url.path == "/licences.txt":
+            return self._send(200, licence_text().encode("utf-8"), "text/plain; charset=utf-8")
         if url.path.startswith("/files/"):
             if not self._token_ok((query.get("t") or [""])[0]):
                 return self._json(403, {"error": "Missing or wrong key."})
@@ -2754,7 +2782,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
 
   <footer>
     <p id="cite"></p>
-    <p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. GDAL: <span id="gdalver"></span></p>
+    <p style="margin-top:6px">Not for navigation. Depths can be old, coarse or wrong. Free software with no warranty, to the extent the law allows. Terms: <a href="https://seabathy.com/terms" target="_blank" rel="noopener">https://seabathy.com/terms</a>. GDAL: <span id="gdalver"></span></p>
+    <details id="licences" style="margin-top:6px"><summary>Licences and credits</summary><pre id="lictext"></pre></details>
   </footer>
 </div>
 
@@ -2828,6 +2857,16 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     $("zones").appendChild(lab);
   });
 
+  // ---------- licences, read when opened
+  $("licences").addEventListener("toggle", () => {
+    const out = $("lictext");
+    if (!$("licences").open || out.textContent) return;
+    out.textContent = "Loading\u2026";
+    fetch("licences.txt").then((r) => { if (!r.ok) throw new Error(); return r.text(); })
+      .then((t) => { out.textContent = t; })
+      .catch(() => { out.textContent = "Couldn't read them here. They are at https://github.com/SeaBathy/BathyPicker"; });
+  });
+
   // ---------- map
   const map = L.map("map", { zoomControl: false, minZoom: 3, maxBounds: [[-68, 60], [2, 180]], maxBoundsViscosity: 1.0 });
   const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -2835,7 +2874,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
   // EOxCloudless by EOX (10 m, CC BY-NC-SA 4.0): free to use with its credit, viewed online only.
   const sat = L.tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg",
     { maxZoom: 19, maxNativeZoom: 14, attribution: 'EOxCloudless <a href="https://cloudless.eox.at">https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)' });
-  // Any other tile map, for example Esri World Imagery, under your own terms with that provider.
+  // Any other tile map, under your own terms with its provider.
   const own = L.tileLayer("", { maxZoom: 19 });
   const OWN_KEY = "bathypicker-map-link";
   let ownCredit = "";   // shown only while your own map is on screen
@@ -2843,8 +2882,8 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
   function useOwnLink() {
     let url = "";
     try { url = localStorage.getItem(OWN_KEY) || ""; } catch (e) {}
-    const typed = prompt("Your own map link: a tile address with {z}, {x} and {y} in it, for example from Esri or another " +
-      "provider whose terms allow your use.", url);
+    const typed = prompt("Your own map link: a tile address with {z}, {x} and {y} in it, from a provider " +
+      "whose terms allow your use.", url);
     if (typed === null) return false;
     url = typed.trim();
     if (!/^https?:\/\//i.test(url) || !/\{z\}/.test(url) || !/\{x\}/.test(url) || !/\{y\}/.test(url)) {
@@ -2853,7 +2892,7 @@ dialog::backdrop{background:rgba(8,38,48,.55)}
     }
     try { localStorage.setItem(OWN_KEY, url); } catch (e) {}
     if (ownCredit) map.attributionControl.removeAttribution(ownCredit);
-    ownCredit = /arcgis/i.test(url) ? "Your map link &middot; Powered by Esri" : "Your map link";
+    ownCredit = "Your map link";
     map.attributionControl.addAttribution(ownCredit);
     own.setUrl(url);
     return true;
@@ -3546,7 +3585,13 @@ def main(argv=None) -> int:
                          "as <name>_satellite.tif (where AT5 Chart Maker finds it)")
     ap.add_argument("--catalogue", help="use this surveys.json instead of the online list (testing)")
     ap.add_argument("--yes", action="store_true", help="don't ask for confirmation (with --bbox or --setup)")
+    ap.add_argument("--licences", action="store_true", help="print BathyPicker's licence and every notice, then exit")
     args = ap.parse_args(argv)
+
+    if args.licences:
+        sys.stdout.buffer.write(licence_text().encode("utf-8"))
+        sys.stdout.flush()
+        return 0
 
     home = Path(args.home).expanduser() if args.home else default_home()
     tools = find_tools(args.gdal_bin, home)
